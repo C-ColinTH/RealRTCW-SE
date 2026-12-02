@@ -27,11 +27,10 @@
 "---"			// notmosin
 "MP40"
 "FG42"
-"Luger S"
+"Luger Silencer"
 "Panzerfaust"
 "Grenade"		// Stielhandgranate
 "Grenade"		// MK2 Grenade
-"Smoke Grenade"		// +++
 "Dynamite"		// Dynamite Weapon
 "Venom Gun"
 "Flamethrower"
@@ -58,16 +57,16 @@
 "Browning"
 // "Ithaca"		// ---
 "Auto 5 Shotgun"
+"M30"
 "HDM"
 "Holy Cross"
 "P38"			// 1905 Revolver
 "Airstrike Signal"
-"Poison Grenade"
+"Smoke Grenade"		// +++
 "Dynamite"
 "---"
 "---"
 "Poison Gas"
-"Poison Grenades"
 "M7 Grenades"
 "Holy Spirit"
 "Luger Rounds"		// 7.62x25mm Tokarev
@@ -148,21 +147,27 @@
 "---"
 "---"
 "---"
+"---"
 "1921 Chateau Lafite"	// 1938 Latour
 "Adrenaline M-1"
 "Adrenaline M-2"
 "Adrenaline M-3"
 "Adrenaline M-4"
 "Bandages"
+"Holy Cross"
+"EMP Device"
+"X-Shield"
 "Journal"			// Venom Tech Manual
 "Radiocipher Journal"	// Project Book
 "Journal"			// Dr. Zemph's Journal
+"Book4"
 "Quad Damage"
 "Vampirism"
 "Resupply"
 "Haste"
 "Haste"
 "Enviro"
+"Veil Shield"
 "Veil Shield"
 "Invisibility"
 "Resilience"

@@ -59,3 +59,7 @@
 "Weapon"
 "Price"
 "Ammo price"
+"Game Over\nYou reached wave %d and killed %d enemies"
+"Holy Cross Unleashed"
+"EMP Device Activated"
+"X-Shield Activated"
