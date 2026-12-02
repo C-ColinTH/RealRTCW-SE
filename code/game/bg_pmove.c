@@ -3571,11 +3571,11 @@ static void PM_Weapon( void ) {
 			}
 		}
 
-	if ( pm->ps->weapon == WP_POISONGAS ) {
-			if ( pm->cmd.serverTime - pm->ps->classWeaponTime < ( pm->medicChargeTime ) ) {
-				return;
-			}
-		}
+	// if ( pm->ps->weapon == WP_POISONGAS ) {
+	// 		if ( pm->cmd.serverTime - pm->ps->classWeaponTime < ( pm->medicChargeTime ) ) {
+	// 			return;
+	// 		}
+	// 	}
 
 	if ( pm->ps->weapon == WP_DYNAMITE_ENG ) {
 			if ( pm->cmd.serverTime - pm->ps->classWeaponTime < ( pm->engineerChargeTime ) ) {
@@ -3583,11 +3583,11 @@ static void PM_Weapon( void ) {
 			}
 		}
 
-	if ( pm->ps->weapon == WP_SMOKE_BOMB ) {
-			if ( pm->cmd.serverTime - pm->ps->classWeaponTime < ( pm->cvopsChargeTime ) ) {
-				return;
-			}
-		}
+	// if ( pm->ps->weapon == WP_SMOKE_BOMB ) {
+	// 		if ( pm->cmd.serverTime - pm->ps->classWeaponTime < ( pm->cvopsChargeTime ) ) {
+	// 			return;
+	// 		}
+	// 	}
 	// check for fire
 	if ( (!(pm->cmd.buttons & BUTTON_ATTACK) && !PM_AltFire() && !delayedFire) 
 	    || (pm->ps->leanf != 0 && !PM_AltFiring(delayedFire) && pm->ps->weapon != WP_GRENADE_LAUNCHER && pm->ps->weapon != WP_GRENADE_PINEAPPLE && pm->ps->weapon != WP_POISONGAS && pm->ps->weapon != WP_SMOKE_BOMB) )
@@ -3928,6 +3928,7 @@ static void PM_Weapon( void ) {
 	case WP_M1GARAND:
 	case WP_GRENADE_LAUNCHER:
 	case WP_GRENADE_PINEAPPLE:
+	case WP_POISONGAS:
 	case WP_SMOKE_BOMB:
 	case WP_DYNAMITE:
 	case WP_DYNAMITE_ENG:
@@ -3949,7 +3950,6 @@ static void PM_Weapon( void ) {
 	case WP_THOMPSON:
 	case WP_STEN:
 	case WP_AIRSTRIKE:
-	case WP_POISONGAS:
 		PM_ContinueWeaponAnim( weapattackanim );
 		break;
 
@@ -3967,7 +3967,7 @@ static void PM_Weapon( void ) {
 		break;
 	}
 
-		if ( pm->ps->weapon == WP_AIRSTRIKE || pm->ps->weapon == WP_POISONGAS || pm->ps->weapon == WP_DYNAMITE_ENG ) { 
+		if ( pm->ps->weapon == WP_AIRSTRIKE || pm->ps->weapon == WP_DYNAMITE_ENG ) { 
 			PM_AddEvent( EV_NOAMMO );
 		}
 

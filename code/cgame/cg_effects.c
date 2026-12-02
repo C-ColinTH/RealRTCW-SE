@@ -2204,11 +2204,18 @@ CG_S_AddLoopingSound(cent->currentState.number, cent->lerpOrigin, vec3_origin, w
 		switch (wtype)
 		{
 		case WP_POISONGAS:
-			// use a slightly less bright green for poison gas medic
-			smokeColor[0] = 0.0f;
-			smokeColor[1] = 0.5f;
-			smokeColor[2] = 0.0f;
-			smokeColor[3] = 0.40f;
+			if (cg_gameType.integer == GT_SURVIVAL) {
+				// use a slightly less bright green for poison gas medic
+				smokeColor[0] = 0.0f;
+				smokeColor[1] = 0.5f;
+				smokeColor[2] = 0.0f;
+				smokeColor[3] = 0.40f;
+			} else {
+				smokeColor[0] = 0.18f;
+				smokeColor[1] = 0.24f;
+				smokeColor[2] = 0.18f;
+				smokeColor[3] = 0.5f;
+			}
 			break;
 
 		default:

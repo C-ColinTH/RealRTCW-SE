@@ -1841,7 +1841,7 @@ qboolean G_RadiusDamage2( vec3_t origin, gentity_t *inflictor, gentity_t *attack
                     continue;
                 break;
             case RADIUS_SCOPE_AI:
-				if (!ent->aiCharacter)
+				if (!ent->aiCharacter && g_gametype.integer == GT_SURVIVAL)
 					continue; 
 				if (ent->health <= 0)
 					continue;

@@ -694,6 +694,8 @@ qboolean AICast_CheckAttack_real( cast_state_t *cs, int enemy, qboolean allowHit
 		case WP_PANZERFAUST:
 		case WP_GRENADE_LAUNCHER:
 		case WP_GRENADE_PINEAPPLE:
+		case WP_POISONGAS:
+		// case WP_SMOKE_BOMB:
 			traceMask = MASK_MISSILESHOT;
 			mins = smins;
 			maxs = smaxs;
@@ -980,6 +982,8 @@ qboolean AICast_WeaponUsable( cast_state_t *cs, int weaponNum ) {
 	case WP_DYNAMITE_ENG:
 	case WP_GRENADE_LAUNCHER:
 	case WP_GRENADE_PINEAPPLE:
+	case WP_POISONGAS:
+	case WP_SMOKE_BOMB:
 		if ( cs->enemyNum < 0 ) {
 			return qfalse;
 		}

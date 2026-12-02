@@ -1988,24 +1988,24 @@ void FireWeapon( gentity_t *ent ) {
 			weapon_grenadelauncher_fire( ent,WP_AIRSTRIKE );
 		}
 		break;
-	case WP_SMOKE_BOMB:
-		if ( level.time - ent->client->ps.classWeaponTime >= g_cvopsChargeTime.integer ) {
-			if ( level.time - ent->client->ps.classWeaponTime > g_cvopsChargeTime.integer ) {
-				ent->client->ps.classWeaponTime = level.time - g_cvopsChargeTime.integer;
-			}
-			ent->client->ps.classWeaponTime = level.time; //+= g_LTChargeTime.integer*0.5f; FIXME later
-			weapon_grenadelauncher_fire( ent,WP_SMOKE_BOMB );
-		}
-		break;
-	case WP_POISONGAS:
-		if ( level.time - ent->client->ps.classWeaponTime >= g_medicChargeTime.integer ) {
-			if ( level.time - ent->client->ps.classWeaponTime > g_medicChargeTime.integer ) {
-				ent->client->ps.classWeaponTime = level.time - g_medicChargeTime.integer;
-			}
-			ent->client->ps.classWeaponTime = level.time; //+= g_LTChargeTime.integer*0.5f; FIXME later
-			weapon_grenadelauncher_fire( ent,WP_POISONGAS );
-		}
-		break;
+	// case WP_SMOKE_BOMB:
+	// 	if ( level.time - ent->client->ps.classWeaponTime >= g_cvopsChargeTime.integer ) {
+	// 		if ( level.time - ent->client->ps.classWeaponTime > g_cvopsChargeTime.integer ) {
+	// 			ent->client->ps.classWeaponTime = level.time - g_cvopsChargeTime.integer;
+	// 		}
+	// 		ent->client->ps.classWeaponTime = level.time; //+= g_LTChargeTime.integer*0.5f; FIXME later
+	// 		weapon_grenadelauncher_fire( ent,WP_SMOKE_BOMB );
+	// 	}
+	// 	break;
+	// case WP_POISONGAS:
+	// 	if ( level.time - ent->client->ps.classWeaponTime >= g_medicChargeTime.integer ) {
+	// 		if ( level.time - ent->client->ps.classWeaponTime > g_medicChargeTime.integer ) {
+	// 			ent->client->ps.classWeaponTime = level.time - g_medicChargeTime.integer;
+	// 		}
+	// 		ent->client->ps.classWeaponTime = level.time; //+= g_LTChargeTime.integer*0.5f; FIXME later
+	// 		weapon_grenadelauncher_fire( ent,WP_POISONGAS );
+	// 	}
+	// 	break;
 	case WP_DYNAMITE_ENG:
 		if ( level.time - ent->client->ps.classWeaponTime >= g_engineerChargeTime.integer ) {
 			if ( level.time - ent->client->ps.classWeaponTime > g_engineerChargeTime.integer ) {
@@ -2170,6 +2170,8 @@ void FireWeapon( gentity_t *ent ) {
 	case WP_GRENADE_LAUNCHER:
 	case WP_GRENADE_PINEAPPLE:
 	case WP_DYNAMITE:
+	case WP_POISONGAS:
+	case WP_SMOKE_BOMB:
 		weapon_grenadelauncher_fire( ent, ent->s.weapon );
 		break;
 	case WP_FLAMETHROWER:

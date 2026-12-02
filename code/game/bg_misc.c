@@ -8204,6 +8204,7 @@ qboolean isClipOnly( int weap ) {
 	switch ( weap ) {
 	case WP_GRENADE_LAUNCHER:
 	case WP_GRENADE_PINEAPPLE:
+	case WP_POISONGAS:
 	case WP_SMOKE_BOMB:
 	case WP_DYNAMITE:
 	case WP_TESLA:

@@ -530,7 +530,6 @@ static void CG_DrawPlayerAmmoValue( rectDef_t *rect, int font, float scale, vec4
 
 	switch ( weap ) {      // some weapons don't draw ammo count text
 	case WP_AIRSTRIKE:
-	case WP_POISONGAS:
 	case WP_DYNAMITE_ENG:
 		return;
 
@@ -552,6 +551,7 @@ static void CG_DrawPlayerAmmoValue( rectDef_t *rect, int font, float scale, vec4
 	case WP_TESLA:
 	case WP_FLAMETHROWER:
 	case WP_HOLYCROSS:
+	case WP_POISONGAS:
 	case WP_SMOKE_BOMB:
 		if ( type == 0 ) {  // don't draw reserve value, just clip (since these weapons have all their ammo in the clip)
 			return;
@@ -2113,24 +2113,24 @@ static void CG_DrawWeapRecharge( rectDef_t *rect, vec4_t color, int align ) {
 	case WP_AIRSTRIKE:
 		chargeTime = cg_LTChargeTime.value;
 		break;
-	case WP_POISONGAS:
-		chargeTime = cg_medicChargeTime.value;
-		break;
+	// case WP_POISONGAS:
+	// 	chargeTime = cg_medicChargeTime.value;
+	// 	break;
 	case WP_DYNAMITE_ENG:
 		chargeTime = cg_engineerChargeTime.value;
 		break;
-	case WP_SMOKE_BOMB:
-		chargeTime = cg_cvopsChargeTime.value;
-		break;
+	// case WP_SMOKE_BOMB:
+	// 	chargeTime = cg_cvopsChargeTime.value;
+	// 	break;
 	default:
 		if ( COM_BitCheck( cg.snap->ps.weapons, WP_AIRSTRIKE ) ) {
 			chargeTime = cg_LTChargeTime.value;
-		} else if ( COM_BitCheck( cg.snap->ps.weapons, WP_POISONGAS ) ) {
-			chargeTime = cg_medicChargeTime.value;
+		// } else if ( COM_BitCheck( cg.snap->ps.weapons, WP_POISONGAS ) ) {
+		// 	chargeTime = cg_medicChargeTime.value;
 		} else if ( COM_BitCheck( cg.snap->ps.weapons, WP_DYNAMITE_ENG ) ) {
 			chargeTime = cg_engineerChargeTime.value;
-		} else if ( COM_BitCheck( cg.snap->ps.weapons, WP_SMOKE_BOMB ) ) {
-			chargeTime = cg_cvopsChargeTime.value;
+		// } else if ( COM_BitCheck( cg.snap->ps.weapons, WP_SMOKE_BOMB ) ) {
+		// 	chargeTime = cg_cvopsChargeTime.value;
 		} else {
 			return;
 		}

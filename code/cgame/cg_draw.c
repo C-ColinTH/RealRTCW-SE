@@ -4670,9 +4670,7 @@ void CG_DrawActive( stereoFrame_t stereoView ) {
 static qboolean isChargeBased( int weap ) {
 	switch ( weap ) {
 	case WP_AIRSTRIKE:
-	case WP_POISONGAS:
 	case WP_DYNAMITE_ENG:
-	case WP_SMOKE_BOMB:
 		return qtrue;
 	}
 	return qfalse;
@@ -4683,6 +4681,8 @@ static qboolean isClipOnly( int weap ) {
 	case WP_GRENADE_LAUNCHER:
 	case WP_GRENADE_PINEAPPLE:
 	case WP_DYNAMITE:
+	case WP_POISONGAS:
+	case WP_SMOKE_BOMB:
 	case WP_TESLA:
 	case WP_FLAMETHROWER:
 	case WP_KNIFE:
