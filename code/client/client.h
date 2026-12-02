@@ -60,6 +60,11 @@ If you have questions concerning this license or the applicable additional terms
 #define LIMBOCHAT_WIDTH		140     // NERVE - SMF
 #define LIMBOCHAT_HEIGHT	7       // NERVE - SMF
 
+// cl_scrn
+#define TEXT_ALIGN_LEFT     0       // left alignment
+#define TEXT_ALIGN_CENTER   1       // center alignment
+#define TEXT_ALIGN_RIGHT    2       // right alignment
+
 // snapshots are a view of the server at a given time
 typedef struct {
 	qboolean valid;                 // cleared if delta parsing was invalid
@@ -105,6 +110,8 @@ typedef struct {
 #define  MAX_PARSE_ENTITIES  ( PACKET_BACKUP * MAX_SNAPSHOT_ENTITIES )
 
 extern int g_console_field_width;
+extern int g_smallchar_width;
+extern int g_smallchar_height;
 
 typedef struct {
 	int timeoutcount;               // it requres several frames in a timeout condition
@@ -121,6 +128,9 @@ typedef struct {
 	// cleared when CL_AdjustTimeDelta looks at it
 	qboolean newSnapshots;          // set on parse of any valid packet
 
+	float timeDilation;             // world time dilation factor from CS_TIMEDILATION, 1.0 = normal speed
+	float timeDilationCarry;        // fractional-ms carry for the per-frame serverTimeDelta bleed, avoids truncation drift
+
 	gameState_t gameState;          // configstrings
 	char mapname[MAX_QPATH];        // extracted from CS_SERVERINFO
 
@@ -128,13 +138,14 @@ typedef struct {
 
 	int mouseDx[2], mouseDy[2];         // added to by mouse events
 	int mouseIndex;
-	int joystickAxis[MAX_JOYSTICK_AXIS];            // set by joystick events
+	float joystickAxis[MAX_JOYSTICK_AXIS];            // set by joystick events
 
 	// cgame communicates a few values to the client system
 	int cgameUserCmdValue;              // current weapon to add to usercmd_t
 	int cgameUserHoldableValue;         // current holdable item to add to usercmd_t	//----(SA)	added
 	float cgameSensitivity;
 	int cgameCld;                       // NERVE - SMF
+	qboolean cgameIsZoomed;
 
 	// cmds[cmdNumber] is the predicted command, [cmdNumber-1] is the last
 	// properly generated command
@@ -166,6 +177,10 @@ typedef struct {
 	// -NERVE - SMF
 
 	qboolean cameraMode;    //----(SA)	added for control of input while watching cinematics
+
+	float cgameAA_Strength;
+	float cgameAA_DYaw;
+	float cgameAA_DPitch;
 
 } clientActive_t;
 
@@ -378,6 +393,9 @@ typedef struct {
 	qhandle_t whiteShader;
 	qhandle_t consoleShader;
 	qhandle_t consoleShader2;   //----(SA)	added
+
+	// cine subtitle
+	qhandle_t subtitleCharSetShader;
 } clientStatic_t;
 
 extern clientStatic_t cls;
@@ -417,6 +435,9 @@ extern cvar_t  *cl_recoilPitch;     // RF
 extern cvar_t  *cl_sensitivity;
 extern cvar_t  *cl_freelook;
 
+extern cvar_t  *cl_zoomSensitivity;
+extern cvar_t  *cl_zoomSensitivityFovScaled;
+
 extern cvar_t  *cl_mouseAccel;
 extern	cvar_t	*cl_mouseAccelOffset;
 extern	cvar_t	*cl_mouseAccelStyle;
@@ -439,6 +460,32 @@ extern	cvar_t	*j_forward_axis;
 extern	cvar_t	*j_side_axis;
 extern	cvar_t	*j_up_axis;
 
+extern cvar_t   *j_moveSens;
+extern cvar_t   *j_lookSens;
+
+extern cvar_t  *j_walk_threshold;
+extern cvar_t  *j_walk_hysteresis;
+
+extern cvar_t  *j_aimassist;            
+extern cvar_t  *j_aimassist_slowdown;   
+extern cvar_t  *j_aimassist_magnet;    
+extern cvar_t  *j_aimassist_minstick;   
+extern cvar_t  *j_aimassist_maxangle;
+
+extern cvar_t *j_aimassist_strafemagnet;   
+extern cvar_t *j_aimassist_minstrength;   
+
+extern cvar_t *j_aimassist_turnrate;        
+extern cvar_t *j_aimassist_turnrate_ads;
+
+extern cvar_t *j_aimassist_recoil;  
+
+extern cvar_t *j_invertLook; 
+
+extern cvar_t   *j_uiSpeed;
+extern cvar_t   *j_uiExpo;
+extern cvar_t   *j_uiDeadzone;
+
 extern cvar_t  *cl_timedemo;
 extern	cvar_t	*cl_aviFrameRate;
 extern	cvar_t	*cl_aviMotionJpeg;
@@ -454,6 +501,10 @@ extern	cvar_t	*cl_lanForcePackets;
 extern	cvar_t	*cl_autoRecordDemo;
 
 extern	cvar_t	*cl_consoleKeys;
+
+extern cvar_t  *cl_weaponWheelActive;
+
+extern cvar_t  *cl_useKeyLean;
 
 #ifdef USE_MUMBLE
 extern	cvar_t	*cl_useMumble;
@@ -486,6 +537,7 @@ extern cvar_t  *cl_waitForFire;
 
 // NERVE - SMF - localization
 extern cvar_t  *cl_language;
+extern cvar_t  *cl_drawCineSubtitles;
 // -NERVE - SMF
 
 //=================================================
@@ -527,6 +579,7 @@ void CL_AddToLimboChat( const char *str );                  // NERVE - SMF
 qboolean CL_GetLimboString( int index, char *buf );         // NERVE - SMF
 
 void CL_OpenURL(const char *url);
+
 
 //
 // cl_input
@@ -581,6 +634,7 @@ void CL_ShutdownInput( void );
 void CL_SendCmd( void );
 void CL_ClearState( void );
 void CL_ReadPackets( void );
+void CL_GamepadUIMouseMove(void);
 
 void CL_WritePacket( void );
 void IN_CenterView( void );
@@ -664,6 +718,10 @@ void	SCR_DrawBigStringColor( int x, int y, const char *s, vec4_t color, qboolean
 void	SCR_DrawSmallStringExt( int x, int y, const char *string, float *setColor, qboolean forceColor, qboolean noColorEscape );
 void    SCR_DrawSmallChar( int x, int y, int ch );
 
+void    SCR_DrawStringExt( int x, int y, float size, const char *string, float *setColor, qboolean forceColor, qboolean noColorEscape );
+void    SCR_DrawStringExt2( int x, int y, float size, const char *string, float *setColor, qboolean forceColor, qboolean noColorEscape, int font );
+void    SCR_Text_AutoWrapped_Paint( float x, float y, float scale, const char *text, float maxLineWidth, vec4_t color, int alignType, int font );
+
 
 //
 // cl_cin.c
@@ -681,6 +739,11 @@ void CIN_SetExtents( int handle, int x, int y, int w, int h );
 void CIN_SetLooping( int handle, qboolean loop );
 void CIN_UploadCinematic( int handle );
 void CIN_CloseAllVideos( void );
+void CL_LevelCin_Play( const char *name, int mode );
+void CL_LevelCin_Stop( void );
+qboolean SCR_LevelCinematicActive( void );
+void SCR_RunLevelCinematic( void );
+void SCR_DrawLevelCinematic( void );
 
 //
 // cl_cgame.c

@@ -288,6 +288,7 @@ static	cvar_t		*fs_workshop;
 static cvar_t      *fs_basepath;
 static cvar_t      *fs_basegame;
 static cvar_t      *fs_gamedirvar;
+static qboolean     fs_totalConversion = qfalse; // active fs_game is a self-contained total conversion
 static searchpath_t    *fs_searchpaths;
 static int fs_readCount;                    // total bytes read
 static int fs_loadCount;                    // total files read
@@ -453,7 +454,7 @@ static void FS_PrimeGateCvarsFromConfig(const char *dir)
     if (!fs_homepath || !fs_homepath->string[0]) return;
 
     const char *cfgNames[] = {
-        "realrtcwconfig.cfg",
+        RRTCW_VARIABLES,
         "wolfconfig_mp.cfg",
         "wolfconfig.cfg",
         "q3config.cfg",
@@ -658,6 +659,65 @@ static void FS_GateResetSeenDirs(void) {
     fs_gate_seen_dirs_count = 0;
     for (int i = 0; i < (int)ARRAY_LEN(fs_gate_seen_dirs); ++i) {
         fs_gate_seen_dirs[i][0] = '\0';
+    }
+}
+
+// -------- gate: append fs_gates_mod.cfg rules for one game dir across every root path --------
+static void FS_LoadGateRulesAppendForAllRoots( const char *dir )
+{
+    if ( !dir || !dir[0] ) {
+        return;
+    }
+
+#ifdef STEAM
+    if ( fs_steampath && fs_steampath->string[0] ) {
+        FS_LoadGateRulesAppendForDir( fs_steampath->string, dir );
+    }
+    if ( fs_workshop && fs_workshop->string[0] ) {
+        FS_LoadGateRulesAppendForDir( fs_workshop->string, dir );
+    }
+#endif
+
+    if ( fs_basepath && fs_basepath->string[0] ) {
+        FS_LoadGateRulesAppendForDir( fs_basepath->string, dir );
+    }
+
+#ifdef __APPLE__
+    if ( fs_apppath && fs_apppath->string[0] ) {
+        FS_LoadGateRulesAppendForDir( fs_apppath->string, dir );
+    }
+#endif
+
+    if ( fs_homepath && fs_homepath->string[0] ) {
+        FS_LoadGateRulesAppendForDir( fs_homepath->string, dir );
+    }
+}
+
+// Discover fs_gates_mod.cfg rules for basegame/fs_basegame/active fs_game before priming.
+static void FS_LoadGateRulesAppendForStartupDirs( const char *gameName )
+{
+    FS_LoadGateRulesAppendForAllRoots( gameName );
+
+    if ( fs_basegame && fs_basegame->string[0] && Q_stricmp( fs_basegame->string, gameName ) ) {
+        FS_LoadGateRulesAppendForAllRoots( fs_basegame->string );
+    }
+
+    if ( fs_gamedirvar && fs_gamedirvar->string[0] && Q_stricmp( fs_gamedirvar->string, gameName ) ) {
+        FS_LoadGateRulesAppendForAllRoots( fs_gamedirvar->string );
+    }
+}
+
+// Prime gate cvars once, active fs_game last, so it wins over basegame/main.
+static void FS_PrimeGateCvarsForStartupDirs( const char *gameName )
+{
+    FS_PrimeGateCvarsFromConfig( gameName );
+
+    if ( fs_basegame && fs_basegame->string[0] && Q_stricmp( fs_basegame->string, gameName ) ) {
+        FS_PrimeGateCvarsFromConfig( fs_basegame->string );
+    }
+
+    if ( fs_gamedirvar && fs_gamedirvar->string[0] && Q_stricmp( fs_gamedirvar->string, gameName ) ) {
+        FS_PrimeGateCvarsFromConfig( fs_gamedirvar->string );
     }
 }
 
@@ -991,6 +1051,54 @@ long FS_filelength(fileHandle_t f)
 	else
 		return FS_fplength(h);
 }
+
+/*
+================
+FS_filelengthInPak
+
+Return the length of a file from a pak file (zip/pk3 commonly).
+================
+*/
+long FS_filelengthInPak(fileHandle_t f) {
+	unzFile	uz;
+	unz_file_info info;
+	
+	if (f <= 0 || f >= MAX_FILE_HANDLES) {
+		return -1;
+	}
+	
+	// Handle files in zip pack archives
+	if (fsh[f].zipFile == qtrue) {
+		uz = fsh[f].handleFiles.file.z;
+		if (!uz) {
+			return -1;
+		}
+		
+		if (unzGetCurrentFileInfo(uz, &info, NULL, 0, NULL, 0, NULL, 0) != UNZ_OK) {
+			return -1;
+		}
+		
+		return info.uncompressed_size;
+	}
+
+	return -1;
+}
+
+/*
+================
+FS_isFileHandleInPak
+
+Return qtrue if a file handle is from a pak file (zip/pk3 commonly).
+================
+*/
+qboolean FS_isFileHandleInPak(fileHandle_t f) {
+	if (f <= 0 || f >= MAX_FILE_HANDLES) {
+		return qfalse;
+	}
+
+	return fsh[f].zipFile;
+}
+
 
 /*
 ====================
@@ -1829,6 +1937,26 @@ qboolean FS_IsDemoExt(const char *filename, int namelen)
 	return qfalse;
 }
 
+
+static qboolean FS_IsSaveGameSvg( const char *filename ) {
+	int len;
+	if ( !filename ) return qfalse;
+
+	// qpaths are not supposed to have a leading slash
+	if ( filename[0] == '/' || filename[0] == '\\' ) {
+		filename++;
+	}
+
+	len = (int)strlen( filename );
+	return FS_IsExt( filename, ".svg", len );
+}
+
+// extension passed to FS_ListFilteredFiles is usually "svg" (no dot) in RTCW code paths
+static qboolean FS_IsSvgExtensionToken( const char *ext ) {
+	if ( !ext || !ext[0] ) return qfalse;
+	return ( !Q_stricmp( ext, "svg" ) || !Q_stricmp( ext, ".svg" ) ) ? qtrue : qfalse;
+}
+
 /*
 ===========
 FS_FOpenFileReadDir
@@ -2101,16 +2229,31 @@ long FS_FOpenFileRead(const char *filename, fileHandle_t *file, qboolean uniqueF
 	searchpath_t *search;
 	long len;
 	qboolean isLocalConfig;
+	qboolean isSaveSvg;
 
 	if(!fs_searchpaths)
 		Com_Error(ERR_FATAL, "Filesystem call made without initialization");
 
-	isLocalConfig = !strcmp(filename, "autoexec.cfg") || !strcmp(filename, Q3CONFIG_CFG);
+	isLocalConfig = !strcmp(filename, "autoexec.cfg") || !strcmp(filename, RRTCW_BINDINGS) || !strcmp(filename, RRTCW_VARIABLES);
+
+	// NEW: savegames must be read only from the current fs_gamedir folder
+	isSaveSvg = FS_IsSaveGameSvg( filename );
+
 	for(search = fs_searchpaths; search; search = search->next)
 	{
 		// autoexec.cfg and wolfconfig.cfg can only be loaded outside of pk3 files.
 		if (isLocalConfig && search->pack)
 			continue;
+
+		// NEW: .svg saves are directory-only AND current-gamedir-only
+		if (isSaveSvg) {
+			if (search->pack)
+				continue;
+			if (!search->dir)
+				continue;
+			if (Q_stricmp(search->dir->gamedir, fs_gamedir))
+				continue;
+		}
 
 		len = FS_FOpenFileReadDir(filename, search, file, uniqueFILE, qfalse);
 
@@ -2124,9 +2267,8 @@ long FS_FOpenFileRead(const char *filename, fileHandle_t *file, qboolean uniqueF
 			if(len >= 0 && *file)
 				return len;
 		}
-
 	}
-	
+
 #ifdef FS_MISSING
 	if(missingFiles)
 		fprintf(missingFiles, "%s\n", filename);
@@ -2139,8 +2281,6 @@ long FS_FOpenFileRead(const char *filename, fileHandle_t *file, qboolean uniqueF
 	}
 	else
 	{
-		// When file is NULL, we're querying the existance of the file
-		// If we've got here, it doesn't exist
 		return 0;
 	}
 }
@@ -3007,6 +3147,8 @@ char **FS_ListFilteredFiles( const char *path, const char *extension, char *filt
 		extension = "";
 	}
 
+	qboolean wantSvg = FS_IsSvgExtensionToken(extension);
+
 	pathLength = strlen( path );
 	if ( path[pathLength - 1] == '\\' || path[pathLength - 1] == '/' ) {
 		pathLength--;
@@ -3076,6 +3218,12 @@ char **FS_ListFilteredFiles( const char *path, const char *extension, char *filt
 			int numSysFiles;
 			char    **sysFiles;
 			char    *name;
+
+
+			// NEW: only list .svg saves from the current gamedir
+			if (wantSvg && Q_stricmp(search->dir->gamedir, fs_gamedir)) {
+				continue;
+			}
 
 			// don't scan directories for files if we are pure or restricted
 			// allow listing of savegames for the demo menus
@@ -3271,6 +3419,76 @@ void FS_GetModDescription( const char *modDir, char *description, int descriptio
 
 /*
 ================
+FS_IsVanillaRetailPak
+================
+*/
+static qboolean FS_IsVanillaRetailPak( const char *baseNoExt )
+{
+	int i;
+
+	if ( !Q_stricmp( baseNoExt, "pak0" ) ) {
+		return qtrue;
+	}
+	for ( i = 1; i <= 4; i++ ) {
+		if ( !Q_stricmp( baseNoExt, va( "sp_pak%d", i ) ) ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+/*
+================
+FS_DirHasMarkerFile
+================
+*/
+static qboolean FS_DirHasMarkerFile( const char *path, const char *dir, const char *filename )
+{
+	char *markerPath;
+
+	if ( !path || !path[0] ) {
+		return qfalse;
+	}
+	markerPath = FS_BuildOSPath( path, dir, filename );
+	return FS_FileInPathExists( markerPath );
+}
+
+/*
+================
+FS_DetectTotalConversion
+================
+*/
+static qboolean FS_DetectTotalConversion( const char *modDir )
+{
+	if ( !modDir || !modDir[0] ) {
+		return qfalse;
+	}
+
+#ifdef STEAM
+	if ( fs_steampath && FS_DirHasMarkerFile( fs_steampath->string, modDir, "totalconversion.txt" ) ) {
+		return qtrue;
+	}
+	if ( fs_workshop && FS_DirHasMarkerFile( fs_workshop->string, modDir, "totalconversion.txt" ) ) {
+		return qtrue;
+	}
+#endif
+	if ( fs_basepath && FS_DirHasMarkerFile( fs_basepath->string, modDir, "totalconversion.txt" ) ) {
+		return qtrue;
+	}
+#ifdef __APPLE__
+	if ( fs_apppath && FS_DirHasMarkerFile( fs_apppath->string, modDir, "totalconversion.txt" ) ) {
+		return qtrue;
+	}
+#endif
+	if ( fs_homepath && FS_DirHasMarkerFile( fs_homepath->string, modDir, "totalconversion.txt" ) ) {
+		return qtrue;
+	}
+
+	return qfalse;
+}
+
+/*
+================
 FS_AddModDirectories
 
 adds the directory to the head of the path, then loads the zip headers
@@ -3311,7 +3529,10 @@ void FS_AddModDirectories() {
 			// check file mod.txt in workshop item directory
 			path = FS_BuildOSPath( steam, name, "mod.txt" ); // eugeny
 			if (FS_FileInPathExists(path)) {
-				FS_AddGameDirectory( steam, name );
+				// total conversions only load via explicit fs_game, never auto-merged
+				if ( !FS_DetectTotalConversion( name ) ) {
+					FS_AddGameDirectory( steam, name );
+				}
 			}
 		}
 	}
@@ -3770,11 +3991,8 @@ void FS_AddGameDirectory( const char *path, const char *dir ) {
 		}
 	}
 
-	// 1) Pull in any local gate rules from this folder (only once per physical dir)
+	// Pull in local gate rules for this dir; cvars are primed once in FS_Startup, not per-dir.
 	FS_LoadGateRulesAppendForDir(path, dir);
-
-	// 2) Prime saved user values for this folder from homepath cfgs (so gating applies now)
-	FS_PrimeGateCvarsFromConfig(dir);
 
 	Q_strncpyz( fs_gamedir, dir, sizeof( fs_gamedir ) );
 
@@ -3816,6 +4034,15 @@ void FS_AddGameDirectory( const char *path, const char *dir ) {
 
 	qsort( sorted, numfiles, sizeof(char *), paksort );
 
+	// in total conversion mode, main/fs_basegame only contribute vanilla retail paks
+	qboolean filterToVanillaPaks = qfalse;
+	if ( fs_totalConversion && fs_gamedirvar && fs_gamedirvar->string[0] &&
+		 Q_stricmp( dir, fs_gamedirvar->string ) != 0 &&
+		 ( ( com_basegame && !Q_stricmp( dir, com_basegame->string ) ) ||
+		   ( fs_basegame && fs_basegame->string[0] && !Q_stricmp( dir, fs_basegame->string ) ) ) ) {
+		filterToVanillaPaks = qtrue;
+	}
+
 for ( i = 0 ; i < numfiles ; i++ ) {
     if ( Q_strncmp( sorted[i],"mp_",3 ) ) {
         if ( !Q_strncmp( sorted[i],"zz_",3 ) ) {
@@ -3833,6 +4060,14 @@ for ( i = 0 ; i < numfiles ; i++ ) {
 			continue;
 		}
 		// --- DLC gating end ---
+
+		if (filterToVanillaPaks && !FS_IsVanillaRetailPak(baseNoExt))
+		{
+			if (fs_debug && fs_debug->integer) {
+				Com_Printf("fs-tc: skipping '%s' from '%s' (total conversion mode)\n", sorted[i], dir);
+			}
+			continue;
+		}
 
 		pakfile = FS_BuildOSPath( path, dir, sorted[i] );
         if ( ( pak = FS_LoadZipFile( pakfile, sorted[i] ) ) == 0 ) {
@@ -4174,16 +4409,32 @@ static void FS_Startup( const char *gameName )
 		Com_Error( ERR_DROP, "Invalid fs_game '%s'", fs_gamedirvar->string );
 	}
 
+#ifdef STEAM
+	fs_steampath = Cvar_Get ("fs_steampath", Sys_SteamPath(), CVAR_INIT|CVAR_PROTECTED );
+	fs_workshop = Cvar_Get("fs_workshop", Sys_SteamWorkshopPath(), CVAR_INIT|CVAR_PROTECTED );
+#endif
+#ifdef __APPLE__
+	fs_apppath = Cvar_Get ("fs_apppath", Sys_DefaultAppPath(), CVAR_INIT|CVAR_PROTECTED );
+#endif
+
+	// detect total conversion before mounting anything
+	fs_totalConversion = fs_gamedirvar->string[0] ? FS_DetectTotalConversion( fs_gamedirvar->string ) : qfalse;
+	if ( fs_totalConversion ) {
+		Com_Printf( "fs: '%s' is a total conversion - only vanilla retail paks will be taken from '%s'\n",
+			fs_gamedirvar->string, gameName );
+	}
+
+	// Load gate rules, then prime cvars once (active fs_game last) before mounting any dir.
 	FS_LoadGateRulesEarly(gameName);
+	FS_LoadGateRulesAppendForStartupDirs(gameName);
+	FS_PrimeGateCvarsForStartupDirs(gameName);
 
 
 	// add search path elements in reverse priority order
 #ifdef STEAM
-	fs_steampath = Cvar_Get ("fs_steampath", Sys_SteamPath(), CVAR_INIT|CVAR_PROTECTED );
 	if (fs_steampath->string[0]) {
 		FS_AddGameDirectory( fs_steampath->string, gameName );
 	}
-	fs_workshop = Cvar_Get("fs_workshop", Sys_SteamWorkshopPath(), CVAR_INIT|CVAR_PROTECTED );
 	if (fs_workshop->string[0]) {
 		FS_AddGameDirectory( fs_workshop->string, gameName );
 	}
@@ -4196,7 +4447,6 @@ static void FS_Startup( const char *gameName )
 	}
 
 #ifdef __APPLE__
-	fs_apppath = Cvar_Get ("fs_apppath", Sys_DefaultAppPath(), CVAR_INIT|CVAR_PROTECTED );
 	// Make MacOSX also include the base path included with the .app bundle
 	if (fs_apppath->string[0])
 		FS_AddGameDirectory(fs_apppath->string, gameName);
@@ -4941,7 +5191,8 @@ void FS_Restart( int checksumFeed ) {
 
 		// skip the wolfconfig.cfg if "safe" is on the command line
 		if ( !Com_SafeMode() ) {
-			Cbuf_AddText ("exec " Q3CONFIG_CFG "\n");
+			Cbuf_AddText ("exec " RRTCW_VARIABLES "\n");
+			Cbuf_AddText ("exec " RRTCW_BINDINGS "\n");
 		}
 	}
 

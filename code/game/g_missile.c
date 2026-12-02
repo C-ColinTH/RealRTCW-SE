@@ -897,7 +897,6 @@ fire_grenade
 gentity_t *fire_grenade( gentity_t *self, vec3_t start, vec3_t dir, int grenadeWPID ) {
 	gentity_t   *bolt;
 	qboolean noExplode = qfalse;
-	qboolean isPlayer = (self->client && !self->aiCharacter);	// Knightmare added
 
 	bolt = G_Spawn();
 
@@ -1032,7 +1031,6 @@ gentity_t *fire_grenade( gentity_t *self, vec3_t start, vec3_t dir, int grenadeW
 		bolt->s.eFlags              = EF_BOUNCE_HALF | EF_BOUNCE;
 		break;
 	case WP_POISONGAS:
-	case WP_POISONGAS_MEDIC:
 			bolt->classname				= "poison_gas";
 			bolt->s.eFlags				= EF_BOUNCE_HALF;
 			bolt->methodOfDeath			= MOD_POISONGAS;
@@ -1146,9 +1144,17 @@ gentity_t *fire_rocket( gentity_t *self, vec3_t start, vec3_t dir ) {
 	}
 	else
 	{
-		qboolean upgraded = self->client && self->client->ps.weaponUpgraded[WP_PANZERFAUST];
+		int upgradeLevel = self->client ? self->client->ps.weaponUpgraded[WP_PANZERFAUST] : 0;
 
-		bolt->damage = upgraded ? ammoTable[WP_PANZERFAUST].playerDamageUpgraded : ammoTable[WP_PANZERFAUST].playerDamage;
+		if (upgradeLevel >= 1)
+		{
+			bolt->damage = ammoTable[WP_PANZERFAUST].playerDamageUpgraded * upgradeLevel;
+		}
+		else
+		{
+			bolt->damage = ammoTable[WP_PANZERFAUST].playerDamage;
+		}
+
 		bolt->splashDamage = bolt->damage; // Same value
 		bolt->splashRadius = ammoTable[WP_PANZERFAUST].playerSplashRadius;
 

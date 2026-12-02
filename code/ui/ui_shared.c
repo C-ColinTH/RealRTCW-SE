@@ -87,9 +87,9 @@ itemDef_t *Menu_SetNextCursorItem( menuDef_t *menu );
 static qboolean Menu_OverActiveItem( menuDef_t *menu, float x, float y );
 
 #ifdef CGAME
-#define MEM_POOL_SIZE  128 * 1024
+#define MEM_POOL_SIZE  256 * 1024
 #else
-#define MEM_POOL_SIZE  2048 * 1024
+#define MEM_POOL_SIZE  2304 * 1024
 #endif
 
 static char memoryPool[MEM_POOL_SIZE];
@@ -160,10 +160,14 @@ translateString_t translateStrings[] = {
 	{"weapon"},
 	{"price"},
 	{"ammo_price"},
-    {"survival_gameover"},   
+    {"survival_gameover"},
+	{"usedcross"},
+	{"usedemp"},
+	{"usedshield"}
 };
 
-bonusString_t bonusStrings[] = {
+// sized to MAX_BONUSSTRINGS so trailing slots are free for custom campaign keys to append into
+bonusString_t bonusStrings[MAX_BONUSSTRINGS] = {
 	{"bonus_escape1"},   
 	{"bonus_escape1_alt"},                   
 	{"bonus_escape2"},   
@@ -417,18 +421,21 @@ const char *String_Alloc( const char *p ) {
 	len = strlen( p );
 	if ( len + strPoolIndex + 1 < STRING_POOL_SIZE ) {
 		int ph = strPoolIndex;
+		int oldPoolIndex = strPoolIndex;
+
 		strcpy( &strPool[strPoolIndex], p );
 		strPoolIndex += len + 1;
 
 		str = strHandle[hash];
-		last = str;
-		while ( str && str->next ) {
+		last = NULL;
+		while ( str ) {
 			last = str;
 			str = str->next;
 		}
 
 		str  = UI_Alloc( sizeof( stringDef_t ) );
 		if ( !str ) {
+			strPoolIndex = oldPoolIndex;
 			return NULL;
 		}
 		str->next = NULL;
@@ -623,6 +630,7 @@ qboolean String_Parse( char **p, const char **out ) {
 	token = COM_ParseExt( p, qfalse );
 	if ( token && token[0] != 0 ) {
 		*( out ) = String_Alloc( token );
+		if (*(out) == NULL) return qfalse;
 		return qtrue;
 	}
 	return qfalse;
@@ -641,6 +649,7 @@ qboolean PC_String_Parse( int handle, const char **out ) {
 	}
 
 	*( out ) = String_Alloc( token.string );
+	if (*(out) == NULL) return qfalse;
 	return qtrue;
 }
 
@@ -1700,7 +1709,7 @@ qboolean Item_EnableShowViaCvar( itemDef_t *item, int flag ) {
 		while ( 1 ) {
 			const char *val;
 			// expect value then ; or NULL, NULL ends list
-			if ( !String_Parse( &p, &val ) ) {
+			if ( !String_Parse( &p, &val ) || val == NULL ) {
 				return ( item->cvarFlags & flag ) ? qfalse : qtrue;
 			}
 
@@ -2563,7 +2572,7 @@ qboolean Item_TextField_HandleKey( itemDef_t *item, int key ) {
 			}
 		}
 
-		if ( key == K_TAB || key == K_DOWNARROW || key == K_KP_DOWNARROW || K_PAD0_DPAD_DOWN ) {
+		if ( key == K_TAB || key == K_DOWNARROW || key == K_KP_DOWNARROW || key == K_PAD0_DPAD_DOWN ) {
 			newItem = Menu_SetNextCursorItem( item->parent );
 			if ( newItem && ( newItem->type == ITEM_TYPE_EDITFIELD || newItem->type == ITEM_TYPE_NUMERICFIELD || newItem->type == ITEM_TYPE_VALIDFILEFIELD ) ) {
 				g_editItem = newItem;
@@ -2578,14 +2587,14 @@ qboolean Item_TextField_HandleKey( itemDef_t *item, int key ) {
 		}
 
 		// NERVE - SMF
-		if ( key == K_ENTER || key == K_KP_ENTER || key == K_PAD0_A  ) {
+		if ( key == K_ENTER || key == K_KP_ENTER ) {
 			if ( item->onAccept ) {
 				Item_RunScript( item, item->onAccept );
 			}
 		}
 		// -NERVE - SMF
 
-		if ( key == K_ENTER || key == K_KP_ENTER || key == K_ESCAPE || key == K_PAD0_A  ) {
+		if ( key == K_ENTER || key == K_KP_ENTER || key == K_ESCAPE ) {
 			return qfalse;
 		}
 
@@ -3151,6 +3160,21 @@ void Menu_HandleKey( menuDef_t *menu, int key, qboolean down ) {
 			DC->executeText( EXEC_APPEND, "screenshot\n" );
 		}
 		break;
+
+	case K_PAD0_LEFTSHOULDER:
+		if ( !Q_stricmp( menu->window.name, "ingame" ) ) {
+			DC->executeText( EXEC_APPEND, "togglemenu\n" );
+			DC->executeText( EXEC_APPEND, "loadgame quicksave\n" );
+		}
+		break;
+
+	case K_PAD0_RIGHTSHOULDER:
+		if ( !Q_stricmp( menu->window.name, "ingame" ) ) {
+			DC->executeText( EXEC_APPEND, "togglemenu\n" );
+			DC->executeText( EXEC_APPEND, "savegame quicksave\n" );
+		}
+		break;
+
 	case K_KP_UPARROW:
 	case K_UPARROW:
     case K_PAD0_DPAD_UP:
@@ -3732,9 +3756,10 @@ static bind_t g_bindings[] =
 	{"zoomout",          -1,             -1, -1, -1},
 	{"+kick",            -1,             -1, -1, -1},
 	{"+quickgren",       -1,             -1, -1, -1},
+	{"+weaponwheel",      K_TAB,         -1, -1, -1},
 	{"+reload",      -1,             -1, -1, -1},
 	{"+sprint",      -1,             -1, -1, -1},
-	{"notebook",     K_TAB,          -1, -1, -1},
+	{"notebook",    -1,          -1, -1, -1},
 //	{"help",			K_F1,           -1, -1, -1},
 	{"+leanleft",        -1,             -1, -1, -1},
 	{"+leanright",       -1,             -1, -1, -1},
@@ -3920,6 +3945,10 @@ void Item_Slider_Paint( itemDef_t *item ) {
 	}
 	DC->setColor( newColor );
 	DC->drawHandlePic( x, y, SLIDER_WIDTH, SLIDER_HEIGHT, DC->Assets.sliderBar );
+
+	if ( item->cvar ) {
+		DC->drawText( x + SLIDER_WIDTH + 8, item->textRect.y, item->font, item->textscale, newColor, va( "%.2f", DC->getCVarValue( item->cvar ) ), 0, 0, item->textStyle );
+	}
 
 	x = Item_Slider_ThumbPosition( item );
 	DC->drawHandlePic( x - ( SLIDER_THUMB_WIDTH / 2 ), y - 2, SLIDER_THUMB_WIDTH, SLIDER_THUMB_HEIGHT, DC->Assets.sliderThumb );

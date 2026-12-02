@@ -244,6 +244,12 @@ qboolean AICast_CheckVisibility( gentity_t *srcent, gentity_t *destent ) {
     if (destent->flags & FL_NOTARGET) {
         return qfalse;
     }
+
+	// for smoke bomb
+	if ( srcent && destent && srcent->client && destent->client && srcent->health > 0 && AICast_BotEntInvisibleBySmokeBomb( srcent->client->ps.origin, destent->client->ps.origin ) ) {
+		return qfalse;
+	}
+
 	//
 	viewer = srcent->s.number;
 	ent = destent->s.number;
@@ -365,6 +371,11 @@ void AICast_UpdateVisibility( gentity_t *srcent, gentity_t *destent, qboolean sh
 	int cnt, i;
 
 	if ( destent->flags & FL_NOTARGET ) {
+		return;
+	}
+
+	// for smoke bomb
+	if ( srcent && destent && srcent->client && destent->client && srcent->health > 0 && AICast_BotEntInvisibleBySmokeBomb( srcent->client->ps.origin, destent->client->ps.origin ) ) {
 		return;
 	}
 
@@ -831,8 +842,6 @@ escape:
 	lastdest = dest;
 }
 
-
-// for smoke bomb
 /*
 ==================
 AICast_BotEntInvisibleBySmokeBomb
@@ -852,9 +861,11 @@ qboolean AICast_BotEntInvisibleBySmokeBomb( vec3_t start, vec3_t end ) {
 	float smokeRadius;
 
 	// if the target is close enough, vision is not affected by smoke bomb
+	if (g_gametype.integer != GT_SURVIVAL ) {
 	if ( DistanceSquared( start,end ) < UNAFFECTED_BY_SMOKE_DIST ) {
 		return qfalse;
 	}
+    }
 
 	while ( ( ent = G_FindSmokeBomb( ent ) ) ) {
 		if ( ent->s.effect1Time == 16 ) {

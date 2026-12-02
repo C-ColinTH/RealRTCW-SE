@@ -214,6 +214,136 @@ int Pickup_Treasure(gentity_t *ent, gentity_t *other) {
     return RESPAWN_SP;
 }
 
+// Tides of War Cross
+void CrossThink( gentity_t *timer ) {
+	gentity_t *targ;
+	gentity_t *owner;
+
+	if ( !timer || !timer->inuse ) {
+		return;
+	}
+
+	targ  = timer->enemy;       // stored target
+	owner = timer->parent;      // stored owner (may be NULL)
+
+	if ( targ && targ->inuse && targ->health > 0 ) {
+		if ( !owner || !owner->inuse ) {
+			owner = &g_entities[ENTITYNUM_WORLD];
+		}
+
+		G_Damage( targ, owner, owner, vec3_origin, targ->r.currentOrigin,
+		          9999, DAMAGE_NO_PROTECTION, MOD_FLAMETHROWER );
+	}
+
+	G_FreeEntity( timer );
+}
+
+void CrossBurn( gentity_t *owner, gentity_t *targ ) {
+	gentity_t *timer;
+
+	if ( !targ || !targ->inuse ) return;
+	if ( targ->health <= 0 ) return;
+	if ( !targ->client ) return;
+
+	if ( targ->flameQuotaTime && targ->flameQuota > 0 ) {
+		int damage = 1;
+		targ->flameQuota -= (int)( (((float)(level.time - targ->flameQuotaTime)) / 1000.0f) * (float)damage / 2.0f );
+		if ( targ->flameQuota < 0 ) targ->flameQuota = 0;
+	}
+
+	targ->flameQuota += 999;
+	targ->flameQuotaTime = level.time;
+
+	if ( targ->s.onFireEnd < level.time ) {
+		targ->s.onFireStart = level.time;
+	}
+	targ->s.onFireEnd   = level.time + 4000;
+	targ->flameBurnEnt  = owner ? owner->s.number : ENTITYNUM_WORLD;
+	targ->client->ps.onFireStart = level.time;
+
+	// ---- schedule delayed kill without touching targ->think ----
+	timer = G_Spawn();
+	timer->classname = "cross_kill_timer";
+	timer->r.svFlags = SVF_NOCLIENT;
+
+	timer->enemy  = targ;     // target to kill later
+	timer->parent = owner;    // who caused it
+
+	timer->think = CrossThink;
+	timer->nextthink = level.time + 1500;  // 1.5s (use 1000..2000)
+}
+
+void EMP_ClearFxThink(gentity_t *timer) {
+    gentity_t *targ;
+    if (!timer || !timer->inuse) return;
+
+    targ = timer->enemy;
+    if (targ && targ->inuse && targ->client) {
+
+        // Clear FX when the latest EMP FX really ended
+        if (targ->empFxUntil <= level.time) {
+            targ->client->ps.powerups[PW_QUAD] = 0;
+        }
+
+        // Wake-up anim when the latest EMP disable really ended
+        if (targ->empDisabledUntil <= level.time) {
+            if (targ->aiCharacter == AICHAR_PROTOSOLDIER || targ->aiCharacter == AICHAR_SUPERSOLDIER || targ->aiCharacter == AICHAR_SUPERSOLDIER_LAB) {
+                if (targ->empAnimState == 1 || targ->empAnimState == 2) {
+                    BG_PlayAnimName(&targ->client->ps, "come_alive", ANIM_BP_TORSO, qtrue, qfalse, qtrue);
+					targ->client->ps.legsTimer = 0;
+					targ->client->ps.torsoTimer = 7400;
+                    targ->empAnimState = 3;
+                }
+            }
+        }
+    }
+
+    G_FreeEntity(timer);
+}
+
+void EMP_Apply(gentity_t *owner, gentity_t *targ, int durationMs) {
+    gentity_t *timer;
+
+    if (!targ || !targ->inuse || !targ->client) return;
+    if (targ->health <= 0) return;
+
+    // Extend/refresh EMP
+	targ->empDisabledUntil = level.time + durationMs;
+	targ->empFxUntil = level.time + durationMs;
+	targ->client->ps.powerups[PW_QUAD] = level.time + durationMs;
+
+	// Start shutdown anim once per EMP "instance" (handles refresh)
+	if (targ->empAnimToken != targ->empDisabledUntil)
+	{
+		targ->empAnimToken = targ->empDisabledUntil;
+		targ->empAnimState = 0;
+	}
+
+	if (targ->aiCharacter == AICHAR_PROTOSOLDIER || targ->aiCharacter == AICHAR_SUPERSOLDIER || targ->aiCharacter == AICHAR_SUPERSOLDIER_LAB )
+	{
+		// only start the shutdown once
+		if (targ->empAnimState == 0)
+		{
+			BG_PlayAnimName(&targ->client->ps, "power_down", ANIM_BP_LEGS, qtrue, qfalse, qtrue);
+			BG_PlayAnimName(&targ->client->ps, "power_down", ANIM_BP_TORSO, qtrue, qfalse, qtrue);
+
+			// hold long enough so it completes (77 frames @ 15 fps ≈ 5.1s)
+			// timer is ms; set a bit longer than needed
+			targ->client->ps.legsTimer = 5200;
+			targ->client->ps.torsoTimer = 5200;
+
+			targ->empAnimState = 1;
+		}
+	}
+
+    // Timer to clear FX later (don’t touch targ->think)
+    timer = G_Spawn();
+    timer->classname = "emp_clearfx_timer";
+    timer->r.svFlags = SVF_NOCLIENT;
+    timer->enemy = targ;
+    timer->think = EMP_ClearFxThink;
+    timer->nextthink = level.time + durationMs;
+}
 
 /*
 ==============
@@ -223,15 +353,16 @@ UseHoldableItem
 */
 void UseHoldableItem( gentity_t *ent, int item ) {
 	switch ( item ) {
-	case HI_WINE:           // 1921 Chateu Lafite - gives 25 pts health up to max health
+	case HI_WINE:           // 1921 Chateu Lafite - gives 25 pts health, overheals up to 200% max health in modern mode
 		ent->health += 25;
-		if ( !g_cheats.integer ) 
+		if ( !g_cheats.integer )
 		{
 		steamSetAchievement("ACH_WINE");
 		}
 		if (!g_decaychallenge.integer){
-		if ( ent->health > ent->client->ps.stats[STAT_MAX_HEALTH] ) {
-			ent->health = ent->client->ps.stats[STAT_MAX_HEALTH];
+		int wineCap = ( g_overheal.integer == 1 ) ? ent->client->ps.stats[STAT_MAX_HEALTH] * 2 : ent->client->ps.stats[STAT_MAX_HEALTH];
+		if ( ent->health > wineCap ) {
+			ent->health = wineCap;
 		}
 		}
 		break;
@@ -338,23 +469,136 @@ void UseHoldableItem( gentity_t *ent, int item ) {
 
 		break;
 
-	case HI_BANDAGES:       
+	case HI_BANDAGES:
 		ent->health += 20;
-		if ( !g_cheats.integer ) 
+		if ( !g_cheats.integer )
 		{
 		steamSetAchievement("ACH_BANDAGES");
 		}
 
 		if (!g_decaychallenge.integer){
-		if ( ent->health > ent->client->ps.stats[STAT_MAX_HEALTH] ) {
-		ent->health = ent->client->ps.stats[STAT_MAX_HEALTH];
+		int bandageCap = ( g_overheal.integer == 1 ) ? ent->client->ps.stats[STAT_MAX_HEALTH] * 2 : ent->client->ps.stats[STAT_MAX_HEALTH];
+		if ( ent->health > bandageCap ) {
+		ent->health = bandageCap;
 		}
 		}
 		break;
+	case HI_CROSS:
+		const float radius = 512.0f; // tune
+		int touch[MAX_GENTITIES];
+		int num, i;
+		vec3_t mins, maxs, delta;
+		gentity_t *targ;
 
+		VectorSet(mins, ent->r.currentOrigin[0] - radius, ent->r.currentOrigin[1] - radius, ent->r.currentOrigin[2] - radius);
+		VectorSet(maxs, ent->r.currentOrigin[0] + radius, ent->r.currentOrigin[1] + radius, ent->r.currentOrigin[2] + radius);
+
+		num = trap_EntitiesInBox(mins, maxs, touch, MAX_GENTITIES);
+
+		if ( !g_cheats.integer ) 
+		{
+		steamSetAchievement("ACH_ITEM_CROSS");
+		}
+
+		for (i = 0; i < num; i++)
+		{
+			targ = &g_entities[touch[i]];
+
+			if (!targ->inuse || targ->health <= 0)
+				continue;
+			if (!targ->client)
+				continue;
+
+			if (targ->aiCharacter != AICHAR_ZOMBIE 
+				&& targ->aiCharacter != AICHAR_WARZOMBIE 
+				&& targ->aiCharacter != AICHAR_PRIEST 
+				&& targ->aiCharacter != AICHAR_ZOMBIE_SURV 
+				&& targ->aiCharacter != AICHAR_ZOMBIE_GHOST 
+				&& targ->aiCharacter != AICHAR_ZOMBIE_FLAME)
+			{
+				continue;
+			}
+
+			// real radius check
+			VectorSubtract(targ->r.currentOrigin, ent->r.currentOrigin, delta);
+			if (VectorLength(delta) > radius)
+				continue;
+
+			CrossBurn(ent, targ);
+		};
+		break;
+	case HI_EMP:
+	{
+		const float radius = 512.0f;
+		const int duration = 8500;
+		int touch[MAX_GENTITIES];
+		int num, i;
+		vec3_t mins, maxs, delta;
+		gentity_t *targ;
+
+		VectorSet(mins, ent->r.currentOrigin[0] - radius, ent->r.currentOrigin[1] - radius, ent->r.currentOrigin[2] - radius);
+		VectorSet(maxs, ent->r.currentOrigin[0] + radius, ent->r.currentOrigin[1] + radius, ent->r.currentOrigin[2] + radius);
+
+		num = trap_EntitiesInBox(mins, maxs, touch, MAX_GENTITIES);
+
+		G_AddEvent( ent, EV_EMP_WAVE, 0 );
+
+		if ( !g_cheats.integer ) 
+		{
+		steamSetAchievement("ACH_ITEM_EMP");
+		}
+		
+		for (i = 0; i < num; i++)
+		{
+			targ = &g_entities[touch[i]];
+
+			if (!targ->inuse || targ->health <= 0)
+				continue;
+			if (!targ->client)
+				continue;
+
+			// Only X-creatures
+			if (targ->aiCharacter != AICHAR_LOPER &&
+				targ->aiCharacter != AICHAR_PROTOSOLDIER &&
+			    targ->aiCharacter != AICHAR_XSHEPHERD &&
+			    targ->aiCharacter != AICHAR_SUPERSOLDIER &&
+			    targ->aiCharacter != AICHAR_SUPERSOLDIER_LAB)
+			{
+				continue;
+			}
+
+
+			VectorSubtract(targ->r.currentOrigin, ent->r.currentOrigin, delta);
+			if (VectorLength(delta) > radius)
+				continue;
+
+			EMP_Apply(ent, targ, duration);
+		}
+		break;
+	}
+	case HI_XSHIELD:
+	{
+		const int duration = 10000;
+
+		// already active? ignore (optional)
+		if (ent->client->ps.powerups[PW_XSHIELD] > level.time)
+		{
+			break;
+		}
+
+		if ( !g_cheats.integer ) 
+		{
+		steamSetAchievement("ACH_ITEM_XSHIELD");
+		}
+
+		ent->client->ps.powerups[PW_XSHIELD] = level.time + duration;
+
+		break;
+	}
 	case HI_BOOK1:
 	case HI_BOOK2:
 	case HI_BOOK3:
+	case HI_BOOK4:
 	if ( !g_cheats.integer ) 
 	{
 	    steamSetAchievement("ACH_READ_BOOK");
@@ -691,6 +935,8 @@ int Pickup_Weapon( gentity_t *ent, gentity_t *other ) {
 	*/
 	} else if ( weapon == WP_DELISLESCOPE ) {
 		COM_BitSet( other->client->ps.weapons, WP_DELISLE );
+	} else if ( weapon == WP_DELISLE ) {
+		COM_BitSet( other->client->ps.weapons, WP_DELISLESCOPE );
 	} else if ( weapon == WP_M1941SCOPE ) {
 		COM_BitSet( other->client->ps.weapons, WP_M1941 );
 	} else if ( weapon == WP_M1GARANDSCOPE ) {
@@ -796,14 +1042,15 @@ qboolean IsWeaponComplex( weapon_t weapon ) {
 	case WP_GARAND:
 	case WP_FG42:
 	case WP_M1GARAND:
+	case WP_DELISLE:
 
 	case WP_SNOOPERSCOPE:
 	case WP_FG42SCOPE:
 	case WP_M7:
+	case WP_DELISLESCOPE:
 
 	// semi complex
 	case WP_SNIPERRIFLE:
-	case WP_DELISLESCOPE:
 	case WP_M1941SCOPE:
 	case WP_M1GARANDSCOPE:
 		return qtrue;
@@ -905,7 +1152,6 @@ void G_RemoveWeapon( gentity_t *ent, weapon_t weapon ) {
 void G_DropWeapon( gentity_t *ent, weapon_t weapon ) {
 	vec3_t    angles, velocity, org, offset, mins, maxs;
 	gclient_t *client = ent->client;
-	gentity_t *ent2;
 	gitem_t   *item;
 	trace_t   tr;
 
@@ -943,7 +1189,7 @@ void G_DropWeapon( gentity_t *ent, weapon_t weapon ) {
 	trap_Trace( &tr, client->ps.origin, mins, maxs, org, ent->s.number, MASK_SOLID );
 	VectorCopy( tr.endpos, org );
 
-	ent2 = LaunchItem( item, org, velocity );
+	LaunchItem( item, org, velocity );
 
 	G_RemoveWeapon( ent, weapon );
 }
@@ -1148,11 +1394,16 @@ int Pickup_Health( gentity_t *ent, gentity_t *other ) {
 	int max;
 	int quantity = 0;
 
-	// small and mega healths will go over the max
-	if ( ent->item->quantity != 5 && ent->item->quantity != 100  ) {
-		max = other->client->ps.stats[STAT_MAX_HEALTH];
-	} else {
+	if ( g_overheal.integer == 1 ) {
+		// modern: any health pickup can overheal up to 200% max health
 		max = other->client->ps.stats[STAT_MAX_HEALTH] * 2;
+	} else {
+		// classic: only small and mega healths go over the max
+		if ( ent->item->quantity != 5 && ent->item->quantity != 100 ) {
+			max = other->client->ps.stats[STAT_MAX_HEALTH];
+		} else {
+			max = other->client->ps.stats[STAT_MAX_HEALTH] * 2;
+		}
 	}
 
 	if ( ent->count ) {
@@ -1646,7 +1897,7 @@ void FinishSpawningItem( gentity_t *ent ) {
     return;
 	}
 
-	if ( g_regen.integer && ent->item->giType == IT_HEALTH )
+	if ( g_regen.integer == 1 && ent->item->giType == IT_HEALTH )
 	{
     return;
 	}
@@ -1677,7 +1928,34 @@ void FinishSpawningItem( gentity_t *ent ) {
 	}
        
     // No new ammo types too
-	if ( g_fullarsenal.integer == 0 && ent->item->giType == IT_AMMO && (ent->item->giAmmoIndex == WP_MP44 || ent->item->giAmmoIndex == WP_M97 || ent->item->giAmmoIndex == WP_BAR)) 
+	if ( g_fullarsenal.integer == 0 && ent->item->giType == IT_AMMO && (
+		ent->item->giAmmoIndex == WP_MP44 || 
+		ent->item->giAmmoIndex == WP_M97 || 
+		ent->item->giAmmoIndex == WP_BAR || 
+		ent->item->giAmmoIndex == WP_REVOLVER)) 
+	{
+	return;
+	} 
+
+    // Classic Tides of War arsenal
+	if ( g_fullarsenal.integer == 2 && (   ent->item->giWeapon == WP_MP34 
+	                                || ent->item->giWeapon == WP_REVOLVER 
+									|| ent->item->giWeapon == WP_G43 
+									|| ent->item->giWeapon == WP_M1GARAND 
+									|| ent->item->giWeapon == WP_BAR 
+									|| ent->item->giWeapon == WP_MG42M
+									|| ent->item->giWeapon == WP_MP44
+									|| ent->item->giWeapon == WP_M7
+									|| ent->item->giWeapon == WP_BROWNING ) )
+	{
+    return;
+	}
+
+    // No new ammo types too Classic Tides of War
+	if ( g_fullarsenal.integer == 2 && ent->item->giType == IT_AMMO && (
+		ent->item->giAmmoIndex == WP_MP44 || 
+		ent->item->giAmmoIndex == WP_BAR || 
+		ent->item->giAmmoIndex == WP_REVOLVER)) 
 	{
 	return;
 	} 
@@ -1703,7 +1981,7 @@ void FinishSpawningItem( gentity_t *ent ) {
 
 		ent->touch = Touch_Item;    // no auto-pickup, only activate
 	} else if ( ent->item->giType == IT_HOLDABLE )      {
-		if ( ent->item->giTag >= HI_BOOK1 && ent->item->giTag <= HI_BOOK3 ) {
+		if ( ent->item->giTag >= HI_BOOK1 && ent->item->giTag <= HI_BOOK4 ) {
 			G_FindConfigstringIndex( va( "hbook%d", ent->item->giTag - HI_BOOK1 ), CS_CLIPBOARDS, MAX_CLIPBOARD_CONFIGSTRINGS, qtrue );
 		}
 //		ent->touch = Touch_Item;	// no auto-pickup, only activate
@@ -2214,4 +2492,33 @@ void G_RunItem( gentity_t *ent ) {
 
 	G_BounceItem( ent, &tr );
 }
+
+/*
+=================
+G_DropSpecifiedItem
+
+Drops any item specified by gitem_t*.
+- lifetimeMs: 0 means "forever" (like SP weapon drops).
+- dropChance: the probability of dropping items (0 to 100).
+=================
+*/
+gentity_t *G_DropSpecifiedItem( gentity_t *ent, gitem_t *item, int lifetimeMs, int dropChance ) {
+	gentity_t *drop;
+
+	if ( !ent || !ent->client || !item || rand() % 100 >= dropChance ) {
+		return NULL;
+	}
+
+	drop = Drop_Item( ent, item, 0, qfalse );
+	if ( drop ) {
+		if ( lifetimeMs > 0 ) {
+			drop->nextthink = level.time + lifetimeMs;
+		} else {
+			drop->nextthink = 0;
+		}
+	}
+
+	return drop;
+}
+
 

@@ -407,6 +407,7 @@ gentity_t *AICast_CreateCharacter( gentity_t *ent, float *attributes, cast_weapo
 	newent->aiTeam = ent->aiTeam;
 	newent->targetname = ent->targetname;
 	newent->canSpeak = ent->canSpeak;
+	newent->oneshot = ent->oneshot;
 	//
 	newent->AIScript_AlertEntity = ent->AIScript_AlertEntity;
 	newent->aiInactive = ent->aiInactive;
@@ -434,10 +435,10 @@ gentity_t *AICast_CreateCharacter( gentity_t *ent, float *attributes, cast_weapo
 		newent->health = client->ps.stats[STAT_HEALTH] = client->ps.stats[STAT_MAX_HEALTH] = cs->attributes[STARTING_HEALTH];
 	}
     
-	// Unlimited respawn in Survival mode
-	if ( g_gametype.integer == GT_SURVIVAL )  {
-		AICast_ApplySurvivalAttributes(newent, cs);
-	    AICast_CreateCharacter_Survival(newent, cs);
+	// Unlimited respawn in Survival mode (unless entity is oneshot)
+	if ( g_gametype.integer == GT_SURVIVAL && !ent->oneshot ) {
+		AICast_ApplySurvivalAttributes( newent, cs );
+		AICast_CreateCharacter_Survival( newent, cs );
 	} else {
 		cs->respawnsleft = g_airespawn.integer;
 	}
@@ -488,7 +489,13 @@ void AICast_Init( void ) {
 	numcast = 0;
 	numSpawningCast = 0;
 	saveGamePending = qtrue;
-	
+
+	// g_level_was_selected gets consumed by the map script whether or not a checkpoint actually saves; keep our own copy
+	if ( trap_Cvar_VariableIntegerValue( "g_level_was_selected" ) ) {
+		trap_Cvar_Set( "g_levelSelectPending", "1" );
+	}
+	trap_Cvar_Set( "g_checkpointReady", "0" );
+
 	if (g_gametype.integer == GT_SURVIVAL) {
 		AICast_InitSurvival();
 	}
@@ -582,7 +589,7 @@ AIChar_AIScript_AlertEntity
 */
 void AIChar_AIScript_AlertEntity( gentity_t *ent ) {
 
-	if (g_gametype.integer == GT_SURVIVAL) {
+	if (g_gametype.integer == GT_SURVIVAL  && !ent->oneshot) {
 		AIChar_AIScript_AlertEntity_Survival(ent);
 		return;
 	}
@@ -771,6 +778,8 @@ void AICast_CheckLoadGame( void ) {
 			trap_Cvar_Set( "savegame_loading", "0" ); // in-case it aborts
 			saveGamePending = qfalse;
 			G_LoadGame( NULL );		// always load the "current" savegame
+			trap_Cvar_Set( "g_checkpointReady", "1" );
+			trap_Cvar_Set( "g_levelSelectPending", "0" );
 //			trap_Cvar_Set( "cg_norender", "0" );
 
 			// RF, spawn a thinker that will enable rendering after the client has had time to process the entities and setup the display

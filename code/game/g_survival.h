@@ -54,7 +54,7 @@ int Survival_GetDefaultPerkPrice(int perk);
 void Touch_objective_info ( gentity_t * ent , gentity_t * other , trace_t * trace ) ;
 
 // Misc stuff
-void TossClientItems(gentity_t *self, gentity_t *attacker);
+void TossClientItems_Survival(gentity_t *self, gentity_t *attacker);
 void TossClientPowerups(gentity_t *self, gentity_t *attacker);
 gentity_t *SelectSpawnPoint_AI ( gentity_t *player, gentity_t *ent, vec3_t origin, vec3_t angles ) ;
 void AICast_TickSurvivalWave( void );
@@ -84,69 +84,107 @@ typedef struct svParams_s
 	int initialKillCountRequirement;
 
 	int initialSoldiersCount;
+	int initialMercsCount;
+	int initialTrenchCount;
 	int initialEliteGuardsCount;
 	int initialBlackGuardsCount;
 	int initialVenomsCount;
+	int initialXdogCount;
+	int initialProtosCount;
+	int initialssCount;
+	int initialdogCount;
+	int initialheinCount;
 
 	int initialZombiesCount;
+	int initialFleshCount;
 	int initialWarriorsCount;
-	int initialProtosCount;
 	int initialGhostsCount;
 	int initialPriestsCount;
 	int initialPartisansCount;
 	int initialFlamersCount;
 	int initialLopersCount;
+	int initialHelgaCount;
 
     int   defaultSpawnTime;
+
 	int   egSpawnTime;
+	int   trenchSpawnTime;
+	int   XdogSpawnTime;
 	int   bgSpawnTime;
 	int   vSpawnTime;
 	int   protoSpawnTime;
+	int   ssSpawnTime;
+	int   dogSpawnTime;
+	int   heinSpawnTime;
+
 
 	int   warzSpawnTime;
 	int   ghostSpawnTime;
 	int   priestSpawnTime;
 	int   flamerSpawnTime;
 	int   loperSpawnTime;
+	int   helgaSpawnTime;
 
 	int   friendlySpawnTime;
 	int   aliveFriendliestoCallReinforce;
 
 	int soldiersIncrease;
+	int mercsIncrease;
+	int trenchIncrease;
+	int XdogIncrease;
 	int eliteGuardsIncrease;
 	int blackGuardsIncrease;
 	int venomsIncrease;
 	int zombiesIncrease;
+	int fleshIncrease;
 	int warriorsIncrease;
 	int protosIncrease;
 	int ghostsIncrease;
 	int priestsIncrease;
 	int flamersIncrease;
 	int lopersIncrease;
+	int helgaIncrease;
+	int ssIncrease;
+	int dogIncrease;
+	int heinIncrease;
 
 	int maxSoldiers;
+	int maxMercs;
+	int maxTrench;
 	int maxEliteGuards;
 	int maxBlackGuards;
 	int maxVenoms;
+	int maxXdog;
+	int maxProtos;
+	int maxss;
+	int maxdog;
+	int maxhein;
 
 	int maxZombies;
+	int maxFlesh;
 	int maxWarriors;
-	int maxProtos;
 	int maxGhosts;
 	int maxPriests;
 	int maxFlamers;
 	int maxLopers;
+	int maxHelga;
 
 	int waveEg;
+	int waveTrench;
 	int waveBg;
 	int waveV;
+	int waveXdog;
+	int waveProtos;
+	int wavess;
+	int wavedog;
 
 	int waveWarz;
-	int waveProtos;
 	int waveGhosts;
 	int wavePriests;
 	int waveFlamers;
 	int waveLopers;
+	int waveHelga;
+	int wavehein;
 
 	int powerupDropChance;
 	int powerupDropChanceScavengerIncrease;
@@ -218,6 +256,8 @@ typedef struct svParams_s
 
 	float ltAmmoBonus;
 	float soldierExplosiveDmgBonus;
+	float cvopsmeleeDmgBonus;
+	float cvopsthrowspeedBonus;
 
 	int specialWaveMinStart;
 	int specialWaveChance;		

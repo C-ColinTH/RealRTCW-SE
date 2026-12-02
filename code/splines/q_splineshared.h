@@ -56,11 +56,11 @@ If you have questions concerning this license or the applicable additional terms
   #define CLIENT_WINDOW_TITLE     	"RealRTCW"
   #define CLIENT_WINDOW_MIN_TITLE 	"RealRTCW" // iowolfsp
 #ifdef USE_XDG
-  #define HOMEPATH_NAME_UNIX		"RealRTCW\\5.1"
+  #define HOMEPATH_NAME_UNIX		"RealRTCW"
 #else
   #define HOMEPATH_NAME_UNIX		".wolf"
 #endif
-  #define HOMEPATH_NAME_WIN		"RealRTCW\\5.1"
+  #define HOMEPATH_NAME_WIN		"RealRTCW"
   #define HOMEPATH_NAME_MACOSX		HOMEPATH_NAME_WIN
   #define GAMENAME_FOR_MASTER		"wolfsp"
   #define LEGACY_PROTOCOL
@@ -78,7 +78,7 @@ If you have questions concerning this license or the applicable additional terms
 #define LEGACY_HEARTBEAT_FOR_MASTER	"Wolfenstein-1"
 
 #ifndef PRODUCT_VERSION
-  #define PRODUCT_VERSION "5.3"
+  #define PRODUCT_VERSION "5.4"
 #endif
 
 #define Q3_VERSION PRODUCT_NAME " " PRODUCT_VERSION
@@ -1033,13 +1033,14 @@ SAVE
 	15 - (SA) moved time info above the main game reading
 	16 - (SA) added fog
 	17 - (SA) rats, changed fog.
-  18 - TTimo targetdeath fix
-	   show_bug.cgi?id=434
+	18 - TTimo targetdeath fix
+	19 - RealRTCW Save
+	20 - RealRTCW 5.44 - venom pre-spin + slow-mo
 
 ==============================================================
 */
 
-#define SAVE_VERSION    18
+#define SAVE_VERSION    20
 #define SAVE_INFOSTRING_LENGTH  256
 
 
@@ -1347,7 +1348,7 @@ typedef enum
 #define MAX_PERSISTANT          32
 #define MAX_POWERUPS            16
 #define MAX_WEAPONS             64  // (SA) and yet more!
-#define MAX_HOLDABLE            16
+#define MAX_HOLDABLE            32
 #define MAX_PERKS 			    16
 
 

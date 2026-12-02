@@ -524,9 +524,24 @@ void ClientTimerActions( gentity_t *ent, int msec ) {
 			}
 
 		// regenerate health only if cvar is turned on
-if ((g_regen.integer == 1 || g_gametype.integer == GT_SURVIVAL) && level.time >= client->healthRegenStartTime ) {
+		// g_regen: 0 = off, 1 = full regen, 2 = partial regen (heals up to the nearest health threshold only, Wolfenstein: The New Order style)
+if ((g_regen.integer == 1 || g_regen.integer == 2 || g_gametype.integer == GT_SURVIVAL) && level.time >= client->healthRegenStartTime ) {
 
-		    if (ent->health < client->ps.stats[STAT_MAX_HEALTH])
+		    int regenCap = client->ps.stats[STAT_MAX_HEALTH];
+
+		    if ( g_regen.integer == 2 && g_gametype.integer != GT_SURVIVAL ) {
+			    // threshold scales with max health: 20/100, 10/50, 5/25, etc. (5 even segments)
+			    int regenSegment = client->ps.stats[STAT_MAX_HEALTH] / 5;
+			    if ( regenSegment < 1 ) {
+				    regenSegment = 1;
+			    }
+			    regenCap = ( ( ent->health + regenSegment - 1 ) / regenSegment ) * regenSegment;
+			    if ( regenCap > client->ps.stats[STAT_MAX_HEALTH] ) {
+				    regenCap = client->ps.stats[STAT_MAX_HEALTH];
+			    }
+		    }
+
+		    if (ent->health < regenCap)
 		    {
 			if (!ent->aiCharacter){ // no regen for AI
 
@@ -536,28 +551,52 @@ if ((g_regen.integer == 1 || g_gametype.integer == GT_SURVIVAL) && level.time >=
 					client->healthRegenStartTime = level.time + 500;
 					ent->health += 10;
 
-					if (ent->health > client->ps.stats[STAT_MAX_HEALTH])
+					if (ent->health > regenCap)
 					{
-						ent->health = client->ps.stats[STAT_MAX_HEALTH];
+						ent->health = regenCap;
 					}
 				}
 				  else if (ent->health >= client->ps.stats[STAT_MAX_HEALTH] * 0.50 && ent->health < client->ps.stats[STAT_MAX_HEALTH] * 0.75)
 				{
 					client->healthRegenStartTime = level.time + 750;
 					ent->health += 9;
+					if (ent->health > regenCap)
+					{
+						ent->health = regenCap;
+					}
 				} else if (ent->health >= client->ps.stats[STAT_MAX_HEALTH] * 0.25 && ent->health < client->ps.stats[STAT_MAX_HEALTH] * 0.50)
 				{
                    	client->healthRegenStartTime = level.time + 1000;
 					ent->health += 7;
+					if (ent->health > regenCap)
+					{
+						ent->health = regenCap;
+					}
 				}  else if (ent->health < client->ps.stats[STAT_MAX_HEALTH] * 0.25)
 				{
 					client->healthRegenStartTime = level.time + 1500;
 					ent->health += 5;
+					if (ent->health > regenCap)
+					{
+						ent->health = regenCap;
+					}
 				}
 
 
 			}
 		    }
+
+			// resilience PRO: slight armor regen tied to healthRegenStartTime gate
+			if ( g_gametype.integer == GT_SURVIVAL ) {
+				if ( !ent->aiCharacter && client->ps.perks[PERK_RESILIENCE] >= 2 ) {
+					if ( client->ps.stats[STAT_ARMOR] < 100 ) {
+						client->ps.stats[STAT_ARMOR] += 2;
+						if ( client->ps.stats[STAT_ARMOR] > 100 ) {
+							client->ps.stats[STAT_ARMOR] = 100;
+						}
+					}
+				}
+			}
 		}
 
 
@@ -784,18 +823,24 @@ void ClientEvents( gentity_t *ent, int oldEventSequence ) {
 				quickgren_fire( ent, WP_GRENADE_PINEAPPLE );
 			
 			break;
-
-		case EV_USE_ITEM1:      // ( HI_MEDKIT )	medkit
-		case EV_USE_ITEM2:      // ( HI_WINE )		wine
-		case EV_USE_ITEM3:      // ( HI_SKULL )		skull of invulnerable
-		case EV_USE_ITEM4:      // ( HI_WATER )		protection from drowning
-		case EV_USE_ITEM5:      // ( HI_ELECTRIC )	protection from electric attacks
-		case EV_USE_ITEM6:      // ( HI_FIRE )		protection from fire attacks
-		case EV_USE_ITEM7:      // ( HI_STAMINA )	restores fatigue bar and sets "nofatigue" for a time period
-		case EV_USE_ITEM8:      // ( HI_BOOK1 )
-		case EV_USE_ITEM9:      // ( HI_BOOK2 )
-		case EV_USE_ITEM10:     // ( HI_BOOK3 )
-			UseHoldableItem( ent, event - EV_USE_ITEM0 );
+		case EV_USE_ITEM1:
+		case EV_USE_ITEM2:
+		case EV_USE_ITEM3:
+		case EV_USE_ITEM4:
+		case EV_USE_ITEM5:
+		case EV_USE_ITEM6:
+		case EV_USE_ITEM7:
+		case EV_USE_ITEM8:
+		case EV_USE_ITEM9:
+		case EV_USE_ITEM10:
+		case EV_USE_ITEM11:
+		case EV_USE_ITEM12:
+		case EV_USE_ITEM13:
+		case EV_USE_ITEM14:
+		case EV_USE_ITEM15:
+		case EV_USE_ITEM16:
+		case EV_USE_ITEM17:
+			UseHoldableItem(ent, event - EV_USE_ITEM0);
 			break;
 		case EV_THROWKNIFE:
 			ThrowKnife( ent );
@@ -1107,6 +1152,13 @@ void ClientThink_real( gentity_t *ent ) {
 		client->ps.pm_type = PM_NORMAL;
 	}
 
+	// defense-in-depth: don't let a stuck/spoofed weapon wheel flag keep dilation active while dead, in a cutscene, on mg42, or at intermission
+	if ( client->pers.weaponWheelOpen &&
+		 ( client->ps.stats[STAT_HEALTH] <= 0 || client->cameraPortal ||
+		   ( client->ps.eFlags & EF_MG42_ACTIVE ) || level.intermissiontime ) ) {
+		client->pers.weaponWheelOpen = qfalse;
+	}
+
 	// set parachute anim condition flag
 	BG_UpdateConditionValue( ent->s.number, ANIM_COND_PARACHUTE, ( ent->flags & FL_PARACHUTE ) != 0, qfalse );
 
@@ -1137,6 +1189,14 @@ void ClientThink_real( gentity_t *ent ) {
 
 	if ( client->ps.powerups[PW_HASTE_SURV] ) {
 		client->ps.speed *= 2.0;
+	}
+
+	if (g_gametype.integer == GT_SURVIVAL)
+	{
+		if (!ent->aiCharacter && client->ps.perks[PERK_RUNNER] >= 2)
+		{
+			client->ps.speed *= 1.25;
+		}
 	}
 
 	// set up for pmove
@@ -1183,6 +1243,7 @@ void ClientThink_real( gentity_t *ent ) {
 	pm.soldierChargeTime = g_soldierChargeTime.integer;
 	pm.engineerChargeTime = g_engineerChargeTime.integer;
 	pm.medicChargeTime = g_medicChargeTime.integer;
+	pm.cvopsChargeTime = g_cvopsChargeTime.integer;
 	pm.gametype = g_gametype.integer;
 
 	// perform a pmove
@@ -1806,9 +1867,8 @@ void ClientEndFrame( gentity_t *ent ) {
 			break;
 		case WP_GRENADE_PINEAPPLE:
 		case WP_GRENADE_LAUNCHER:   // if they are wearing down a grenade fuse, we should be very afraid
-		case WP_POISONGAS:
-		case WP_POISONGAS_MEDIC:
 		case WP_SMOKE_BOMB:
+		case WP_POISONGAS:
 			if ( ent->client->ps.grenadeTimeLeft && ent->client->ps.grenadeTimeLeft < 3000 ) {
 				AICast_CheckDangerousEntity( ent, DANGER_CLIENTAIM, 1000, 0.5, 0.9, qtrue );
 			}

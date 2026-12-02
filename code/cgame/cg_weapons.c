@@ -1515,24 +1515,40 @@ static qboolean CG_RW_ParseClient( int handle, weaponInfo_t *weaponInfo, int wea
 			weaponInfo->handsModel = trap_R_RegisterModel(filename);
 
 			char base[128], map[128];
+			char smartSkin[128];
 			char handsskin[128], upgradedSkin[128], upgradedMapSkin[128];
 
 			memset(base, 0, sizeof(base));
 			memset(map, 0, sizeof(map));
+			memset(smartSkin, 0, sizeof(smartSkin));
+
 			COM_StripExtension(filename, base, sizeof(base));
 			trap_Cvar_VariableStringBuffer("mapname", map, sizeof(map));
 
-			// Map-specific hands skin
-			Com_sprintf(handsskin, sizeof(handsskin), "%s_%s.skin", base, map);
-			weaponInfo->handsSkin = trap_R_RegisterSkin(handsskin);
+			Com_sprintf(smartSkin, sizeof(smartSkin), "%s.smartskin", base);
 
-			// Generic upgraded skin
-			Com_sprintf(upgradedSkin, sizeof(upgradedSkin), "%s_upgraded.skin", base);
-			weaponInfo->upgradedSkin = trap_R_RegisterSkin(upgradedSkin);
+			weaponInfo->handsSkin = trap_R_RegisterSmartSkin(smartSkin, map, qfalse);
+			weaponInfo->upgradedSkin = trap_R_RegisterSmartSkin(smartSkin, map, qtrue);
+			weaponInfo->upgradedMapSkin = 0;
 
-			// Map-specific upgraded skin
-			Com_sprintf(upgradedMapSkin, sizeof(upgradedMapSkin), "%s_upgraded_%s.skin", base, map);
-			weaponInfo->upgradedMapSkin = trap_R_RegisterSkin(upgradedMapSkin);
+			// Legacy fallback
+			if (!weaponInfo->handsSkin)
+			{
+				Com_sprintf(handsskin, sizeof(handsskin), "%s_%s.skin", base, map);
+				weaponInfo->handsSkin = trap_R_RegisterSkin(handsskin);
+			}
+
+			if (!weaponInfo->upgradedSkin)
+			{
+				Com_sprintf(upgradedMapSkin, sizeof(upgradedMapSkin), "%s_upgraded_%s.skin", base, map);
+				weaponInfo->upgradedSkin = trap_R_RegisterSkin(upgradedMapSkin);
+
+				if (!weaponInfo->upgradedSkin)
+				{
+					Com_sprintf(upgradedSkin, sizeof(upgradedSkin), "%s_upgraded.skin", base);
+					weaponInfo->upgradedSkin = trap_R_RegisterSkin(upgradedSkin);
+				}
+			}
 		} else if ( !Q_stricmp( token.string, "flashDlightColor" ) ) {
 			if ( !PC_Vec_Parse( handle, &weaponInfo->flashDlightColor ) ) {
 				return CG_RW_ParseError( handle, "expected flashDlightColor as r g b" );
@@ -1879,6 +1895,7 @@ void CG_RegisterWeapon( int weaponNum, qboolean force ) {
 	}
 
 }
+
 /*
 =================
 CG_RegisterItemVisuals
@@ -2350,7 +2367,8 @@ static float CG_VenomSpinAngle( centity_t *cent ) {
 
 	firing = (qboolean)( cent->currentState.eFlags & EF_FIRING );
 
-	if ( cg.snap->ps.weaponstate != WEAPON_FIRING ) { // (SA) this seems better
+	// WEAPON_VENOM_REST: barrels pre-spun via simple zoom, holding at speed without firing
+	if ( cg.snap->ps.weaponstate != WEAPON_FIRING && cg.snap->ps.weaponstate != WEAPON_VENOM_REST ) { // (SA) this seems better
 		firing = qfalse;
 	}
 
@@ -2409,6 +2427,7 @@ qboolean CG_DrawRealWeapons( centity_t *cent ) {
 	case AICHAR_ZOMBIE_GHOST:
 	case AICHAR_HELGA:      //----(SA)	added	// boss1 is now helga-blob
 	case AICHAR_WARZOMBIE:
+	case AICHAR_FLESH:
 	case AICHAR_DOG:
 	case AICHAR_PRIEST:
 	case AICHAR_XSHEPHERD:
@@ -2424,58 +2443,95 @@ qboolean CG_DrawRealWeapons( centity_t *cent ) {
 CG_AddWeaponWithPowerups
 ========================
 */
+/*
+========================
+CG_AddWeaponWithPowerups
+========================
+*/
 static void CG_AddWeaponWithPowerups( refEntity_t *gun, int powerups, playerState_t *ps, centity_t *cent ) {
-    // If ps is NULL, then:
-    // - For the local client, use the predicted player state.
-    // - For other entities (including AI), cast the entity state to a playerState_t.
-    if ( !ps ) {
-        if ( cent->currentState.number == cg.snap->ps.clientNum ) {
-            ps = &cg.predictedPlayerState;
-        } else {
-            ps = (playerState_t *)&cent->currentState;
-        }
-    }
-    
-    // add powerup effects
-    if ( powerups & ( 1 << PW_INVIS ) ) {
-        gun->customShader = cgs.media.invisShader;
-        trap_R_AddRefEntityToScene( gun );
-    } else {
-        trap_R_AddRefEntityToScene( gun );
+	qhandle_t savedCustomShader;
 
-        // blink if time left < 5s, toggling every 200ms for battlesuit
-        if ( powerups & ( 1 << PW_BATTLESUIT_SURV ) ) {
-            int timeLeft = ps->powerups[PW_BATTLESUIT_SURV] - cg.time;
-            if ((timeLeft < 5000) && ((cg.time / 200) % 2)) {
-                // skip rendering to blink
-            } else {
-                gun->customShader = cgs.media.battleWeaponShader;
-                trap_R_AddRefEntityToScene( gun );
-            }
-        }
+	// If ps is NULL, then:
+	// - For the local client, use the predicted player state.
+	// - For other entities (including AI), cast the entity state to a playerState_t.
+	if ( !ps ) {
+		if ( cent->currentState.number == cg.snap->ps.clientNum ) {
+			ps = &cg.predictedPlayerState;
+		} else {
+			ps = (playerState_t *)&cent->currentState;
+		}
+	}
 
-        // blink for quad powerup
-        if ( powerups & ( 1 << PW_QUAD ) ) {
-            int timeLeft = ps->powerups[PW_QUAD] - cg.time;
-            if ((timeLeft < 5000) && ((cg.time / 200) % 2)) {
-                // skip rendering to blink
-            } else {
-                gun->customShader = cgs.media.quadWeaponShader;
-                trap_R_AddRefEntityToScene( gun );
-            }
-        }
+	// IMPORTANT: this function is called for weapon sub-parts (barrels/bolts/hands/etc.)
+	// in RTCW. Those refEntity_t structs are often re-used in a loop, so if we set
+	// customShader and don't restore it, the next part will inherit it and "lose" its base skin.
+	savedCustomShader = gun->customShader;
 
-        // blink for vampire powerup
-        if ( powerups & ( 1 << PW_VAMPIRE ) ) {
-            int timeLeft = ps->powerups[PW_VAMPIRE] - cg.time;
-            if ((timeLeft < 5000) && ((cg.time / 200) % 2)) {
-                // skip rendering to blink
-            } else {
-                gun->customShader = cgs.media.redQuadShader;
-                trap_R_AddRefEntityToScene( gun );
-            }
-        }
-    }
+	// add powerup effects
+	if ( powerups & ( 1 << PW_INVIS ) ) {
+
+		gun->customShader = cgs.media.invisShader;
+		trap_R_AddRefEntityToScene( gun );
+
+		// restore and bail (invis usually replaces base draw)
+		gun->customShader = savedCustomShader;
+
+	} else {
+
+		// always draw base weapon normally (no shader override)
+		gun->customShader = 0;
+		trap_R_AddRefEntityToScene( gun );
+
+		// blink if time left < 5s, toggling every 200ms for battlesuit
+		if ( powerups & ( 1 << PW_BATTLESUIT_SURV ) ) {
+			int timeLeft = ps->powerups[PW_BATTLESUIT_SURV] - cg.time;
+			if ( ( timeLeft < 5000 ) && ( ( cg.time / 200 ) % 2 ) ) {
+				// skip rendering to blink
+			} else {
+				gun->customShader = cgs.media.battleWeaponShader;
+				trap_R_AddRefEntityToScene( gun );
+				gun->customShader = 0;
+			}
+		}
+
+		// blink for quad powerup
+		if ( powerups & ( 1 << PW_QUAD ) ) {
+			int timeLeft = ps->powerups[PW_QUAD] - cg.time;
+			if ( ( timeLeft < 5000 ) && ( ( cg.time / 200 ) % 2 ) ) {
+				// skip rendering to blink
+			} else {
+				gun->customShader = cgs.media.quadWeaponShader;
+				trap_R_AddRefEntityToScene( gun );
+				gun->customShader = 0;
+			}
+		}
+
+		if ( powerups & ( 1 << PW_XSHIELD ) ) {
+			int timeLeft = ps->powerups[PW_XSHIELD] - cg.time;
+			if ( ( timeLeft < 5000 ) && ( ( cg.time / 200 ) % 2 ) ) {
+				// skip rendering to blink
+			} else {
+				gun->customShader = cgs.media.quadWeaponShader;
+				trap_R_AddRefEntityToScene( gun );
+				gun->customShader = 0;
+			}
+		}
+
+		// blink for vampire powerup
+		if ( powerups & ( 1 << PW_VAMPIRE ) ) {
+			int timeLeft = ps->powerups[PW_VAMPIRE] - cg.time;
+			if ( ( timeLeft < 5000 ) && ( ( cg.time / 200 ) % 2 ) ) {
+				// skip rendering to blink
+			} else {
+				gun->customShader = cgs.media.redQuadShader;
+				trap_R_AddRefEntityToScene( gun );
+				gun->customShader = 0;
+			}
+		}
+
+		// restore original state for caller safety
+		gun->customShader = savedCustomShader;
+	}
 }
 
 /*
@@ -3097,11 +3153,11 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 
 
 	if ( isPlayer ) {
-		akimboFire_colt = BG_AkimboFireSequence( weaponNum, cg.predictedPlayerState.ammoclip[WP_AKIMBO], cg.predictedPlayerState.ammoclip[WP_COLT] );
-        akimboFire_tt33 = BG_AkimboFireSequence( weaponNum, cg.predictedPlayerState.ammoclip[WP_DUAL_TT33], cg.predictedPlayerState.ammoclip[WP_TT33] );
+		akimboFire_colt = BG_AkimboFireSequence( weaponNum, cg.predictedPlayerState.ammoclip[WP_AKIMBO] );
+        akimboFire_tt33 = BG_AkimboFireSequence( weaponNum, cg.predictedPlayerState.ammoclip[WP_DUAL_TT33] );
 	} else if ( ps ) {
-		akimboFire_colt = BG_AkimboFireSequence( weaponNum, ps->ammoclip[WP_AKIMBO], ps->ammoclip[WP_AKIMBO] );
-        akimboFire_tt33 = BG_AkimboFireSequence( weaponNum, ps->ammoclip[WP_DUAL_TT33], ps->ammoclip[WP_DUAL_TT33] );
+		akimboFire_colt = BG_AkimboFireSequence( weaponNum, ps->ammoclip[WP_AKIMBO] );
+        akimboFire_tt33 = BG_AkimboFireSequence( weaponNum, ps->ammoclip[WP_DUAL_TT33] );
 	}
 
 	// add the weapon
@@ -3313,6 +3369,10 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 			}
 			// end spinning
 
+			// knife's off-hand model is cosmetic only; hide it while holding a melee prop (chair)
+			if ( weaponNum == WP_KNIFE && i == W_PART_2 && ( ps->eFlags & EF_MELEE_ACTIVE ) ) {
+				barrel.hModel = 0;
+			}
 
 			if ( barrel.hModel ) {
 				if ( i == W_PART_1 ) {
@@ -3516,6 +3576,7 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 	// weapons that don't need to go any further as they have no flash or light
 	if ( weaponNum == WP_GRENADE_LAUNCHER ||
 		 weaponNum == WP_GRENADE_PINEAPPLE ||
+		 weaponNum == WP_SMOKE_BOMB ||
 		 weaponNum == WP_KNIFE ||
 		 weaponNum == WP_DYNAMITE ||
 		 weaponNum == WP_DYNAMITE_ENG ||
@@ -3870,6 +3931,7 @@ void CG_DrawWeaponSelect( void ) {
 		case WP_G43:
 		case WP_M1GARAND:
 		case WP_BAR:
+		case WP_M30:
 		case WP_MP44:
 		case WP_MG42M:
 		case WP_M97:
@@ -4493,6 +4555,55 @@ void CG_FinishWeaponChange( int lastweap, int newweap ) {
 	cg.weaponSelect     = newweap;
 }
 
+qboolean CG_WeaponSupportsSimpleZoom( int weap ) {
+    switch ( weap ) {
+        // Disallow: already-scoped / special zoom weapons
+        case WP_SNIPERRIFLE:
+        case WP_SNOOPERSCOPE:
+        case WP_FG42SCOPE:
+        case WP_DELISLESCOPE:
+        case WP_M1941SCOPE:
+            return qfalse;
+
+        // Disallow: binocs / mounted / explosives / melee etc (adjust to your mod)
+        case WP_GRENADE_LAUNCHER:
+        case WP_GRENADE_PINEAPPLE:
+        case WP_SMOKE_BOMB:
+		case WP_AIRSTRIKE:
+        case WP_DYNAMITE:
+        case WP_DYNAMITE_ENG:
+        case WP_POISONGAS:
+        case WP_KNIFE:
+            return qfalse;
+
+        default:
+            break;
+    }
+
+    // Also don’t allow while on MG42
+    if ( cg.snap->ps.eFlags & EF_MG42_ACTIVE ) {
+        return qfalse;
+    }
+
+    return qtrue;
+}
+
+void CG_ToggleSimpleZoom( void ) {
+    cg.simpleZoomed = !cg.simpleZoomed;
+    cg.simpleZoomTime = cg.time;
+    // let the server know so spectators/followers see the same zoom
+    trap_SendClientCommand( va( "simplezoom %i", cg.simpleZoomed ) );
+}
+
+
+void CG_ResetSimpleZoom( void ) {
+    if ( cg.simpleZoomed ) {
+        cg.simpleZoomed = qfalse;
+        cg.simpleZoomTime = cg.time;
+        trap_SendClientCommand( "simplezoom 0" );
+    }
+}
+
 /*
 ==============
 CG_AltfireWeapon_f
@@ -4503,7 +4614,12 @@ void CG_AltWeapon_f( void ) {
 	int original, num;
 	float spd = VectorLength( cg.snap->ps.velocity );
 
-	trap_S_StartSoundEx(NULL, cg.snap->ps.clientNum, CHAN_WEAPON, cgs.media.nullSound, SND_CUTOFF);
+	if (cg.snap && cg.snap->ps.weapon == WP_KNIFE)
+	{
+		// Dirty hack
+		trap_SendConsoleCommand(" +attack2; -attack2\n");
+		return;
+	}
 
 	if ( !cg.snap ) {
 		return;
@@ -4525,6 +4641,21 @@ void CG_AltWeapon_f( void ) {
 
 	num = getAltWeapon( original );
 
+	if (num == WP_NONE || num == original || !CG_WeaponSelectable(num))
+	{
+		if (CG_WeaponSupportsSimpleZoom(original))
+		{
+
+			if (cg.snap->ps.weaponstate == WEAPON_RELOADING || cg.snap->ps.weaponstate == WEAPON_DROPPING  || cg.snap->ps.weaponstate == WEAPON_RAISING 
+			|| cg.snap->ps.weaponstate == WEAPON_SPRINT_IN  || cg.snap->ps.weaponstate == WEAPON_SPRINT_OUT )
+			{
+				return;
+			}
+			CG_ToggleSimpleZoom();
+		}
+		return;
+	}
+
 	if ( CG_WeaponSelectable( num ) ) {   // new weapon is valid
 		
 		switch ( original ) {
@@ -4540,6 +4671,7 @@ void CG_AltWeapon_f( void ) {
 			break;
 		}
 
+		trap_S_StartSoundEx( NULL, cg.snap->ps.clientNum, CHAN_WEAPON, cgs.media.nullSound, SND_CUTOFF );
 		CG_FinishWeaponChange( original, num );
 	}
 
@@ -5201,6 +5333,146 @@ void CG_OutOfAmmoChange( void ) {
 
 }
 
+
+
+void CG_UpdateWeaponWheelSelection( float cursorx, float cursory ) {
+
+	int visibleWeapons[MAX_WEAPONS];
+	int numVisible = CG_CollectWeaponWheelWeapons( visibleWeapons, MAX_WEAPONS );
+
+	if ( numVisible <= 0 ) {
+		cg.weaponWheel.hoveredWeapon = 0;
+		return;
+	}
+
+	if ( numVisible == 1 ) {
+		cg.weaponWheel.hoveredWeapon = visibleWeapons[0];
+		cg.weaponWheel.latchedWeapon = visibleWeapons[0];
+		cg.weaponWheel.lastWeapon = visibleWeapons[0];
+		return;
+	}
+
+	float cx = SCREEN_WIDTH * 0.35f;
+	float cy = SCREEN_HEIGHT * 0.5f;
+
+	float dx, dy;
+	float len;
+
+	qboolean usingStick = qfalse;
+
+	if ( fabsf( cg.weaponWheel.stickX ) > 0.2f || fabsf( cg.weaponWheel.stickY ) > 0.2f ) {
+		usingStick = qtrue;
+	}
+
+	if ( usingStick ) {
+		dx = cg.weaponWheel.stickX;
+		dy = cg.weaponWheel.stickY;
+
+		len = sqrtf( dx * dx + dy * dy );
+
+		if ( len < 0.2f )
+		{
+
+			// Do NOT clear selection if we already latched one
+			if ( cg.weaponWheel.latchedWeapon > 0 )
+			{
+				cg.weaponWheel.hoveredWeapon = cg.weaponWheel.latchedWeapon;
+			}
+			else
+			{
+				cg.weaponWheel.hoveredWeapon = 0;
+			}
+
+			return;
+		}
+
+		dx /= len;
+		dy /= len;
+	} else {
+		dx = cursorx - cx;
+		dy = cursory - cy;
+
+		len = sqrtf( dx * dx + dy * dy );
+
+		if ( len < 30.0f ) {
+			cg.weaponWheel.hoveredWeapon = 0;
+			return;
+		}
+
+		dx /= len;
+		dy /= len;
+	}
+
+	int idx = 0;
+
+	if ( numVisible < 5 ) {
+
+		if ( numVisible == 2 ) {
+			idx = ( dx >= 0.0f ) ? 1 : 0;
+		} else if ( numVisible == 3 ) {
+			if ( dy < -0.45f ) {
+				idx = 0;
+			} else if ( dx >= 0.0f ) {
+				idx = 1;
+			} else {
+				idx = 2;
+			}
+		} else if ( numVisible == 4 ) {
+			if ( fabsf( dx ) > fabsf( dy ) ) {
+				idx = ( dx >= 0.0f ) ? 1 : 3;
+			} else {
+				idx = ( dy >= 0.0f ) ? 2 : 0;
+			}
+		}
+
+	} else {
+
+		float angle = atan2f( dy, dx );
+		angle += M_PI * 0.5f;
+
+		if ( angle < 0 ) {
+			angle += 2.0f * M_PI;
+		}
+		if ( angle >= 2.0f * M_PI ) {
+			angle -= 2.0f * M_PI;
+		}
+
+		float sectorSize = ( 2.0f * M_PI ) / (float)numVisible;
+		float angleOffset = sectorSize * 0.5f;
+
+		idx = (int)( ( angle + angleOffset ) / sectorSize );
+
+		if ( idx >= numVisible ) {
+			idx = 0;
+		}
+	}
+
+	int newWeapon = visibleWeapons[idx];
+
+	if ( usingStick )
+	{
+
+		// if switching too fast between neighbors, resist it
+		if ( cg.weaponWheel.lastWeapon != 0 &&
+			newWeapon != cg.weaponWheel.lastWeapon )
+		{
+
+			float threshold = 0.15f; // tune
+
+			if ( len < ( 0.4f + threshold ) )
+			{
+				newWeapon = cg.weaponWheel.lastWeapon;
+			}
+		}
+
+		cg.weaponWheel.latchedWeapon = newWeapon;
+		cg.weaponWheel.lastWeapon = newWeapon;
+	}
+
+	// Hover is always current frame
+	cg.weaponWheel.hoveredWeapon = newWeapon;
+}
+
 /*
 ===================================================================================================
 
@@ -5382,6 +5654,7 @@ void CG_WeaponFireRecoil( int weapon ) {
 	break;
 	case WP_M97:
 	case WP_AUTO5:
+	case WP_M30:
 		pitchRecoilAdd = 1;
 		pitchAdd = 8 + rand() % 3;
 		yawRandom = 2;
@@ -5490,11 +5763,9 @@ void CG_FireWeapon( centity_t *cent, int event ) {
 				  ent->weapon == WP_GRENADE_PINEAPPLE ||
 				  ent->weapon == WP_DYNAMITE ||
 				  ent->weapon == WP_AIRSTRIKE ||
-				  ent->weapon == WP_POISONGAS || 
-				  ent->weapon == WP_POISONGAS_MEDIC ||
-				  ent->weapon == WP_DYNAMITE_ENG ||
-				  ent->weapon == WP_SMOKE_BOMB
-	) { 
+				  ent->weapon == WP_POISONGAS ||
+				  ent->weapon == WP_SMOKE_BOMB ||
+				  ent->weapon == WP_DYNAMITE_ENG ) { 
 		if ( ent->apos.trBase[0] > 0 ) { // underhand
 			return;
 		}
@@ -5880,6 +6151,7 @@ void CG_MissileHitWall( int weapon, int clientNum, vec3_t origin, vec3_t dir, in
 	case WP_G43:
 	case WP_M1GARAND:
 	case WP_BAR:
+	case WP_M30:
 	case WP_MP44:
 	case WP_MG42M:
 	case WP_BROWNING:
@@ -6876,4 +7148,202 @@ void CG_ClientDamage( int entnum, int enemynum, int id ) {
 	}
 	trap_SendClientCommand( va( "cld %i %i %i", entnum, enemynum, id ) );
 }
+
+
+static qboolean CG_AA_ValidateTarget( int entNum ) {
+    if ( entNum == ENTITYNUM_WORLD || entNum < 0 ) {
+        return qfalse;
+    }
+
+    // Only characters
+    if ( cg_entities[ entNum ].currentState.eType != ET_PLAYER ) {
+        return qfalse;
+    }
+
+    // Reject invis
+    if ( cg_entities[ entNum ].currentState.powerups & ( 1 << PW_INVIS ) ) {
+        return qfalse;
+    }
+
+	{
+		int myTeam = cg.snap->ps.persistant[PERS_TEAM];
+		int hisTeam = cg_entities[entNum].currentState.teamNum;
+
+		// If hisTeam is known and equals ours -> friendly, reject
+		if (hisTeam != 0 && hisTeam == myTeam)
+		{
+			return qfalse;
+		}
+	}
+
+	// LOS check (prevents through-walls)
+    {
+        trace_t los;
+        vec3_t target;
+
+        VectorCopy( cg_entities[ entNum ].lerpOrigin, target );
+        target[2] += 35.0f; // chest-ish
+
+        CG_Trace( &los,
+                  cg.refdef.vieworg,
+                  vec3_origin, vec3_origin,
+                  target,
+                  cg.snap->ps.clientNum,
+                  CONTENTS_SOLID );
+
+        if ( los.fraction < 0.999f ) {
+            return qfalse;
+        }
+    }
+
+    return qtrue;
+}
+
+
+void CG_UpdateAimAssist( void ) {
+    cg.aaStrength = 0.0f;
+    cg.aaDYaw     = 0.0f;
+    cg.aaDPitch   = 0.0f;
+    cg.aaEntNum   = -1;
+
+    if ( !cg.snap ) {
+        return;
+    }
+    if ( cg.renderingThirdPerson ) {
+        return;
+    }
+    if ( cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR ) {
+        return;
+    }
+
+
+	float coneDeg = 4.5f;
+	if (cg.zoomed || cg.zoomedScope || cg.simpleZoomed)
+	{					
+		coneDeg = 6.0f; 
+	}
+
+	// Direction offset scalar for the cone
+    const float cone = tanf( coneDeg * ( M_PI / 180.0f ) );
+
+    vec3_t start;
+    VectorCopy( cg.refdef.vieworg, start );
+
+    // 9-sample: center + 4 cardinals + 4 diagonals
+    static const float samples[9][2] = {
+        { 0,  0 },   // center
+        { 1,  0 },   // right
+        { -1, 0 },   // left
+        { 0,  1 },   // up
+        { 0, -1 },   // down
+        { 1,  1 },   // up-right
+        { 1, -1 },   // down-right
+        { -1, 1 },   // up-left
+        { -1, -1 }   // down-left
+    };
+
+    int   bestEnt  = -1;
+    float bestFrac = 999.0f; // 0=center, 1=edge (normalized)
+
+    for ( int i = 0; i < 9; i++ ) {
+        vec3_t dir, end;
+
+        // dir = forward + right*(x*cone) + up*(y*cone)
+        VectorCopy( cg.refdef.viewaxis[0], dir );
+        VectorMA( dir, samples[i][0] * cone, cg.refdef.viewaxis[1], dir );
+        VectorMA( dir, samples[i][1] * cone, cg.refdef.viewaxis[2], dir );
+        VectorNormalize( dir );
+
+        VectorMA( start, 4096.0f, dir, end );
+
+        trace_t tr;
+        CG_Trace( &tr, start, vec3_origin, vec3_origin, end,
+                  cg.snap->ps.clientNum, CONTENTS_BODY );
+
+        if ( tr.entityNum == ENTITYNUM_WORLD ) {
+            continue;
+        }
+
+        if ( !CG_AA_ValidateTarget( tr.entityNum ) ) {
+            continue;
+        }
+
+        // Normalized distance from center:
+        // samples are in {0,1,sqrt(2)} so normalize by sqrt(2)
+        {
+            const float sx = samples[i][0];
+            const float sy = samples[i][1];
+            const float mag = sqrtf( sx*sx + sy*sy );            // 0, 1, 1.414
+            const float frac = mag / 1.41421356f;               // 0..1
+
+            // Prefer the closest-to-center hit. If tie, keep the earlier (center wins).
+            if ( frac < bestFrac ) {
+                bestFrac = frac;
+                bestEnt  = tr.entityNum;
+            }
+        }
+    }
+
+    if ( bestEnt < 0 ) {
+        return;
+    }
+
+    // Strength mapping:
+    // bestFrac: 0 (center) .. 1 (outer ring)
+    // Convert to strength in [0..1], with a floor so it engages near the target.
+    {
+		float s = 1.0f - bestFrac; // 0..1
+		s = s * s;				   // keep a curve (optional)
+		s = 0.20f + (s * 0.80f);   // floor 0.20 (tune 0.15..0.30)
+		if (s > 1.0f)
+			s = 1.0f;
+		cg.aaStrength = s;
+	}
+
+    cg.aaEntNum = bestEnt;
+
+    // Compute dyaw/dpitch in DEGREES using viewaxis directly (robust; no refdefViewAngles needed)
+    {
+        vec3_t target, to, toN;
+        float  yawErr, pitchErr;
+
+        VectorCopy( cg_entities[ bestEnt ].lerpOrigin, target );
+        target[2] += 35.0f; // chest-ish; tune later if you want head
+
+        VectorSubtract( target, cg.refdef.vieworg, to );
+        VectorCopy( to, toN );
+        VectorNormalize( toN );
+
+        // Forward/right/up axes
+        // viewaxis[0] = forward, [1] = right, [2] = up
+        // Compute angular error around yaw and pitch from dot products.
+        // yaw error: angle in the plane (forward/right)
+        // pitch error: angle in the plane (forward/up)
+        {
+            float f = DotProduct( toN, cg.refdef.viewaxis[0] );
+            float r = DotProduct( toN, cg.refdef.viewaxis[1] );
+            float u = DotProduct( toN, cg.refdef.viewaxis[2] );
+
+            // atan2 gives signed angle in radians; convert to degrees
+            yawErr   = atan2f( r, f ) * ( 180.0f / M_PI );
+            pitchErr = -atan2f( u, f ) * ( 180.0f / M_PI ); // minus so positive pitch means look up (typical)
+        }
+
+        cg.aaDYaw   = yawErr;    // degrees, signed
+        cg.aaDPitch = pitchErr;  // degrees, signed
+    }
+
+    // Smooth strength (prevents flicker)
+    {
+        float targetS = cg.aaStrength;
+        float rateUp  = 0.35f;   // faster lock
+        float rateDn  = 0.20f;   // slower release
+
+        float rate = ( targetS > cg.aaStrengthSmoothed ) ? rateUp : rateDn;
+        cg.aaStrengthSmoothed = cg.aaStrengthSmoothed + ( targetS - cg.aaStrengthSmoothed ) * rate;
+
+        cg.aaStrength = cg.aaStrengthSmoothed;
+    }
+}
+
 
